@@ -1,0 +1,111 @@
+# ============================================================
+# 1. Bases de dados do Rekordbox e qualquer SQLite/SQLCipher
+# ============================================================
+master.db
+master.db-*
+master.backup*
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlcipher
+exportLibrary.db
+*.pdb
+options.json
+rekordbox*.settings
+rekordbox*.xml
+
+# Ficheiros de análise Pioneer/AlphaTheta (ANLZ) e pastas de exportação
+PIONEER/
+USBANLZ/
+ANLZ*.DAT
+ANLZ*.EXT
+ANLZ*.2EX
+*.DAT
+*.EXT
+*.2EX
+
+# ============================================================
+# 2. Backups, quarentena e dados da Etapa 0
+# ============================================================
+backups/
+backup/
+quarantine/
+snapshots/
+etapa0/data/*
+!etapa0/data/.gitkeep
+etapa0/out/
+*.bak
+*.backup
+
+# ============================================================
+# 3. Chaves, segredos e configuração local
+# ============================================================
+*.key
+*.pem
+*key*.txt
+*sqlcipher*
+.env
+.env.*
+!.env.example
+secrets/
+.pyrekordbox/
+pyrekordbox*.json
+
+# ============================================================
+# 4. Ficheiros de áudio (nunca versionar música)
+# ============================================================
+*.wav
+*.wave
+*.aif
+*.aiff
+*.aifc
+*.flac
+*.mp3
+*.m4a
+*.aac
+*.alac
+*.ogg
+*.opus
+*.wma
+*.mp4
+
+# ============================================================
+# 5. Modelos (apenas o S-KEY aprovado é versionado)
+# ============================================================
+*.onnx
+!models/skey.onnx
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+
+# ============================================================
+# 6. Build, dependências e ambiente
+# ============================================================
+target/
+node_modules/
+dist/
+src-tauri/gen/
+src-tauri/resources/onnxruntime*.dll
+.venv/
+venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+*.log
+logs/
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# ============================================================
+# 7. Exceções explícitas para fixtures sintéticas
+# ============================================================
+# Fixtures geradas por script nos testes (nunca dados reais).
+!tests/fixtures/**/*.synthetic.db
+!tests/fixtures/**/*.synthetic.wav

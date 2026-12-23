@@ -1,0 +1,4247 @@
+{
+  "rekordbox_version": "7.2.18",
+  "generated_utc": "2026-12-23T17:03:45.215651+00:00",
+  "cipher_version": "4.12.0 community",
+  "schema_sha256": "141da4039b011539f57203bc472141444a219998abc18fdb577b0853b09d247c",
+  "tables": {
+    "agentRegistry": [
+      {
+        "name": "registry_id",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "id_1",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "id_2",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "int_1",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "int_2",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "str_1",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "str_2",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "date_1",
+        "type": "DATETIME",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "date_2",
+        "type": "DATETIME",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "text_1",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "text_2",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdActiveCensor": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "ContentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "InMsec",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "OutMsec",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Info",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ParameterList",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ContentUUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdAlbum": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "Name",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "AlbumArtistID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ImagePath",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Compilation",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "SearchStr",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdArtist": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "Name",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "SearchStr",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdCategory": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "MenuItemID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Seq",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Disable",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "InfoOrder",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdCloudExportPlaylist": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "Seq",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Name",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ImagePath",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Attribute",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ParentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "SmartList",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdCloudExportSongPlaylist": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "CloudExportPlaylistID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ContentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "TrackNo",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdCloudFilterPlaylist": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "PlaylistUUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Seq",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "ParentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdCloudProperty": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "Reserved1",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Reserved2",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Reserved3",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Reserved4",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Reserved5",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdColor": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "ColorCode",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "SortKey",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Commnt",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdContent": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "FolderPath",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "FileNameL",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "FileNameS",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Title",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ArtistID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "AlbumID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "GenreID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "BPM",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Length",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "TrackNo",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "BitRate",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "BitDepth",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Commnt",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "FileType",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Rating",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ReleaseYear",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "RemixerID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "LabelID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "OrgArtistID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "KeyID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "StockDate",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ColorID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "DJPlayCount",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ImagePath",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "MasterDBID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "MasterSongID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "AnalysisDataPath",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "SearchStr",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "FileSize",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "DiscNo",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ComposerID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Subtitle",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "SampleRate",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "DisableQuantize",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Analysed",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ReleaseDate",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "DateCreated",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ContentLink",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Tag",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ModifiedByRBM",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "HotCueAutoLoad",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "DeliveryControl",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "DeliveryComment",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "CueUpdated",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "AnalysisUpdated",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "TrackInfoUpdated",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Lyricist",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ISRC",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "SamplerTrackInfo",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "SamplerPlayOffset",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "SamplerGain",
+        "type": "FLOAT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "VideoAssociate",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "LyricStatus",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ServiceID",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "OrgFolderPath",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Reserved1",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Reserved2",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Reserved3",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Reserved4",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ExtInfo",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_file_id",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "DeviceID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_LocalFolderPath",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "SrcID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "SrcTitle",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "SrcArtistName",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "SrcAlbumName",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "SrcLength",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdCue": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "ContentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "InMsec",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "InFrame",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "InMpegFrame",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "InMpegAbs",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "OutMsec",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "OutFrame",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "OutMpegFrame",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "OutMpegAbs",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Kind",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Color",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ColorTableIndex",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ActiveLoop",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Comment",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "BeatLoopSize",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "CueMicrosec",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "InPointSeekInfo",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "OutPointSeekInfo",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ContentUUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdDevice": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "MasterDBID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Name",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdGenre": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "Name",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdHistory": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "Seq",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Name",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Attribute",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ParentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "DateCreated",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdHotCueBanklist": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "Seq",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Name",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ImagePath",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Attribute",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ParentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdKey": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "ScaleName",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Seq",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdLabel": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "Name",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdMenuItems": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "Class",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Name",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdMixerParam": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "ContentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "GainHigh",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "GainLow",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "PeakHigh",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "PeakLow",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdMyTag": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "Seq",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Name",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Attribute",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ParentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdPlaylist": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "Seq",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Name",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ImagePath",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Attribute",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ParentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "SmartList",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdProperty": [
+      {
+        "name": "DBID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "DBVersion",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "BaseDBDrive",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "CurrentDBDrive",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "DeviceID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Reserved1",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Reserved2",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Reserved3",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Reserved4",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Reserved5",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdRecommendLike": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "ContentID1",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ContentID2",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "LikeRate",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "DataCreatedH",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "DataCreatedL",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdRelatedTracks": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "Seq",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Name",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Attribute",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ParentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Criteria",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdSampler": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "Seq",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Name",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Attribute",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ParentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdSharedPlaylist": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "data_selection",
+        "type": "TINYINT",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "edited_at",
+        "type": "DATETIME",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "int_1",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "int_2",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "str_1",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "str_2",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "text_1",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "text_2",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdSharedPlaylistUser": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": true,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "member_type",
+        "type": "TINYINT",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "member_id",
+        "type": "VARCHAR(255)",
+        "notnull": true,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "status",
+        "type": "TINYINT",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "invitation_expires_at",
+        "type": "DATETIME",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "invited_at",
+        "type": "DATETIME",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "joined_at",
+        "type": "DATETIME",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "int_1",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "int_2",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "str_1",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "str_2",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "text_1",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "text_2",
+        "type": "TEXT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdSongHistory": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "HistoryID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ContentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "TrackNo",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdSongHotCueBanklist": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "HotCueBanklistID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ContentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "TrackNo",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "CueID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "InMsec",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "InFrame",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "InMpegFrame",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "InMpegAbs",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "OutMsec",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "OutFrame",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "OutMpegFrame",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "OutMpegAbs",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Color",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ColorTableIndex",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ActiveLoop",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Comment",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "BeatLoopSize",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "CueMicrosec",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "InPointSeekInfo",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "OutPointSeekInfo",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "HotCueBanklistUUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdSongMyTag": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "MyTagID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ContentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "TrackNo",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdSongPlaylist": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "PlaylistID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ContentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "TrackNo",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdSongRelatedTracks": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "RelatedTracksID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ContentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "TrackNo",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdSongRequestList": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "ContentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "TrackNo",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdSongSampler": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "SamplerID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "ContentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "TrackNo",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdSongTagList": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "ContentID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "TrackNo",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ],
+    "djmdSort": [
+      {
+        "name": "ID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": null,
+        "pk": true
+      },
+      {
+        "name": "MenuItemID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Seq",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "Disable",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "UUID",
+        "type": "VARCHAR(255)",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_data_status",
+        "type": "INTEGER",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_deleted",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "rb_local_synced",
+        "type": "TINYINT(1)",
+        "notnull": false,
+        "default": "0",
+        "pk": false
+      },
+      {
+        "name": "usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "rb_local_usn",
+        "type": "BIGINT",
+        "notnull": false,
+        "default": "NULL",
+        "pk": false
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "default": null,
+        "pk": false
+      }
+    ]
+  }
+}
