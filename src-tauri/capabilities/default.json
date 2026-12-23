@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Permissoes minimas do Keybox (Bloco 1A so-leitura)",
+  "windows": ["main"],
+  "permissions": [
+    "core:default"
+  ]
+}

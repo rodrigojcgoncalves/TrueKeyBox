@@ -1,0 +1,19 @@
+[package]
+name = "keybox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "keybox_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+key-core = { path = "../crates/key-core" }
+rb-library = { path = "../crates/rb-library" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
