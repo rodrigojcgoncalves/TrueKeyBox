@@ -3,6 +3,8 @@ resolver = "2"
 members = [
     "crates/key-core",
     "crates/rb-library",
+    "crates/analysis",
+    "crates/app-store",
     "src-tauri",
 ]
 

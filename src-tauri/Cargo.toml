@@ -12,6 +12,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+analysis = { path = "../crates/analysis" }
+app-store = { path = "../crates/app-store" }
 key-core = { path = "../crates/key-core" }
 rb-library = { path = "../crates/rb-library" }
 serde = { version = "1", features = ["derive"] }
