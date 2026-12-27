@@ -16,6 +16,7 @@ analysis = { path = "../crates/analysis" }
 app-store = { path = "../crates/app-store" }
 key-core = { path = "../crates/key-core" }
 rb-library = { path = "../crates/rb-library" }
+safety = { path = "../crates/safety" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }

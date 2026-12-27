@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { LibrarySnapshot, PlaylistNode } from "../types";
+import type { LibrarySnapshot, PlaylistNode, RekordboxStatus } from "../types";
 
 export type ActiveView =
   | { kind: "all" }
@@ -8,6 +8,7 @@ export type ActiveView =
 
 interface SidebarProps {
   library: LibrarySnapshot | null;
+  rbStatus: RekordboxStatus | null;
   loading: boolean;
   activeView: ActiveView;
   onSelectView: (view: ActiveView) => void;
@@ -69,7 +70,7 @@ function countSubtreeTracks(node: PlaylistNode): number {
   return node.children.reduce((acc, c) => acc + countSubtreeTracks(c), 0);
 }
 
-export function Sidebar({ library, loading, activeView, onSelectView, onReload }: SidebarProps) {
+export function Sidebar({ library, rbStatus, loading, activeView, onSelectView, onReload }: SidebarProps) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
   function toggleFolder(id: string) {
@@ -124,9 +125,16 @@ export function Sidebar({ library, loading, activeView, onSelectView, onReload }
       <div className="sidebar-header">
         <div className="brand-row">
           <h1 className="brand-title">Keybox</h1>
-          <span className="badge-ro" title="Nenhuma escrita na master.db nesta etapa">
+          <span
+            className={`badge-ro${rbStatus?.is_running ? " is-warn" : ""}`}
+            title={
+              rbStatus?.is_running
+                ? `Processos ativos: ${rbStatus.processes.join(", ")}`
+                : "Escrita protegida com backup automático e rollback"
+            }
+          >
             <ShieldIcon />
-            Só Leitura
+            {rbStatus?.is_running ? "RB Aberto" : "Seguro"}
           </span>
         </div>
 
@@ -150,9 +158,9 @@ export function Sidebar({ library, loading, activeView, onSelectView, onReload }
           </button>
         </div>
 
-        {library?.rekordbox_running && (
+        {(rbStatus?.is_running || library?.rekordbox_running) && (
           <div className="lib-notice">
-            Rekordbox aberto — leitura feita sobre cópia temporária segura.
+            Rekordbox aberto — leitura segura sobre cópia temporária; escrita bloqueada.
           </div>
         )}
       </div>

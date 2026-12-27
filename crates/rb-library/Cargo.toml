@@ -7,5 +7,6 @@ license.workspace = true
 [dependencies]
 key-core = { path = "../key-core" }
 rbox = { version = "0.3.2", default-features = false, features = ["master-db", "bundled-vendored-openssl"] }
+safety = { path = "../safety" }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"

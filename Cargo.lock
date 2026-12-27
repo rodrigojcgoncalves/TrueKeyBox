@@ -2210,6 +2210,7 @@ dependencies = [
  "app-store",
  "key-core",
  "rb-library",
+ "safety",
  "serde",
  "serde_json",
  "tauri",
@@ -3492,6 +3493,7 @@ version = "0.1.0"
 dependencies = [
  "key-core",
  "rbox",
+ "safety",
  "serde",
  "thiserror 2.0.24",
 ]
@@ -3785,6 +3787,20 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "safety"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "diesel",
+ "rbox",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sysinfo",
+ "thiserror 2.0.24",
+]
 
 [[package]]
 name = "same-file"

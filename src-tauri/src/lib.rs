@@ -1,7 +1,14 @@
 use analysis::{BatchInput, SkeyEngine, PIPELINE_VERSION};
-use app_store::{compute_file_fingerprint, deduplicate_ids, sha256_file_hex, AppStore, CachedAnalysis, TopKeyCandidate};
+use app_store::{
+    compute_file_fingerprint, deduplicate_ids, sha256_file_hex, AppStore, BackupRecord,
+    CachedAnalysis, TopKeyCandidate,
+};
 use key_core::CanonicalKey;
-use rb_library::{LibrarySnapshot, RekordboxLibrary};
+use rb_library::{
+    apply_key_changes_safe, ApplyOutcome, KeyChangeRequest, LibraryError, LibrarySnapshot,
+    RekordboxLibrary,
+};
+use safety::{check_rekordbox_status as safety_check_rb, restore_backup as safety_restore_backup, RekordboxStatus, RestoreReport};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -82,6 +89,194 @@ fn app_store_path(app: &AppHandle) -> Result<PathBuf, String> {
         .app_data_dir()
         .map_err(|e| format!("nao foi possivel resolver app_data_dir: {e}"))?;
     Ok(dir.join("app.db"))
+}
+
+fn backups_root_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("nao foi possivel resolver app_data_dir: {e}"))?;
+    Ok(dir.join("backups"))
+}
+
+fn quarantine_root_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("nao foi possivel resolver app_data_dir: {e}"))?;
+    Ok(dir.join("quarantine"))
+}
+
+#[tauri::command]
+fn check_rekordbox_status() -> RekordboxStatus {
+    safety_check_rb()
+}
+
+#[tauri::command]
+fn list_backups(app: AppHandle) -> Result<Vec<BackupRecord>, String> {
+    let store_path = app_store_path(&app)?;
+    if !store_path.is_file() {
+        return Ok(Vec::new());
+    }
+    let store = AppStore::open(&store_path).map_err(|e| e.to_string())?;
+    store.list_backups(50).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn apply_key_changes(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    changes: Vec<KeyChangeRequest>,
+) -> Result<ApplyOutcome, String> {
+    if state
+        .running
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err("ja existe uma operacao de analise ou escrita em curso".into());
+    }
+    let _guard = RunningGuard(&state.running);
+
+    let db_path = {
+        let guard = state.library.lock().map_err(|_| "lock poisoned")?;
+        if let Some(lib) = guard.as_ref() {
+            PathBuf::from(&lib.db_path)
+        } else {
+            RekordboxLibrary::resolve_default_db_path().map_err(|e| e.to_string())?
+        }
+    };
+    let backups_root = backups_root_path(&app)?;
+    let quarantine_root = quarantine_root_path(&app)?;
+    let store_path = app_store_path(&app)?;
+    let track_count = changes.len();
+
+    tauri::async_runtime::spawn_blocking(move || -> Result<ApplyOutcome, String> {
+        let store = AppStore::open(&store_path).map_err(|e| e.to_string())?;
+        let db_path_str = db_path.display().to_string();
+
+        match apply_key_changes_safe(&db_path, &changes, &backups_root, &quarantine_root) {
+            Ok(outcome) => {
+                let _ = store.record_backup(&BackupRecord {
+                    backup_id: outcome.backup_id.clone(),
+                    created_at_utc: outcome.created_at_utc.clone(),
+                    source_db_path: db_path_str,
+                    backup_dir: outcome.backup_dir.clone(),
+                    backup_sha256: outcome.backup_sha256.clone(),
+                    post_write_sha256: Some(outcome.post_write_sha256.clone()),
+                    track_count: outcome.applied_count,
+                    status: "applied".into(),
+                    detail: None,
+                });
+                Ok(outcome)
+            }
+            Err(LibraryError::WriteRolledBack {
+                cause,
+                backup_id,
+                created_at_utc,
+                backup_dir,
+                backup_sha256,
+                quarantine_dir,
+            }) => {
+                let msg = format!("{cause} (quarentena: {quarantine_dir})");
+                let _ = store.record_backup(&BackupRecord {
+                    backup_id,
+                    created_at_utc,
+                    source_db_path: db_path_str,
+                    backup_dir,
+                    backup_sha256,
+                    post_write_sha256: None,
+                    track_count,
+                    status: "rolled_back_auto".into(),
+                    detail: Some(msg.clone()),
+                });
+                Err(format!(
+                    "Escrita falhou e o rollback automatico repos a master.db original: {msg}"
+                ))
+            }
+            Err(LibraryError::WriteAndRollbackFailed {
+                cause,
+                rollback_error,
+                backup_id,
+                created_at_utc,
+                backup_dir,
+                backup_sha256,
+            }) => {
+                let msg = format!("{cause} | rollback: {rollback_error}");
+                let _ = store.record_backup(&BackupRecord {
+                    backup_id,
+                    created_at_utc,
+                    source_db_path: db_path_str,
+                    backup_dir: backup_dir.clone(),
+                    backup_sha256,
+                    post_write_sha256: None,
+                    track_count,
+                    status: "failed".into(),
+                    detail: Some(msg.clone()),
+                });
+                Err(format!(
+                    "ERRO CRITICO: escrita e rollback falharam ({msg}). Backup intacto em {backup_dir}"
+                ))
+            }
+            Err(other) => Err(other.to_string()),
+        }
+    })
+    .await
+    .map_err(|e| format!("erro thread escrita: {e}"))?
+}
+
+#[tauri::command]
+async fn restore_backup(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    backup_id: String,
+) -> Result<RestoreReport, String> {
+    if state
+        .running
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err("ja existe uma operacao em curso".into());
+    }
+    let _guard = RunningGuard(&state.running);
+
+    let store_path = app_store_path(&app)?;
+    let backups_root = backups_root_path(&app)?;
+    let quarantine_root = quarantine_root_path(&app)?;
+
+    tauri::async_runtime::spawn_blocking(move || -> Result<RestoreReport, String> {
+        let store = AppStore::open(&store_path).map_err(|e| e.to_string())?;
+        let record = store
+            .get_backup(&backup_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("backup nao encontrado no historico: {backup_id}"))?;
+
+        let backup_dir = PathBuf::from(&record.backup_dir);
+        let norm_root = std::path::absolute(&backups_root)
+            .unwrap_or(backups_root)
+            .to_string_lossy()
+            .replace('\\', "/")
+            .to_ascii_lowercase();
+        let norm_dir = std::path::absolute(&backup_dir)
+            .unwrap_or_else(|_| backup_dir.clone())
+            .to_string_lossy()
+            .replace('\\', "/")
+            .to_ascii_lowercase();
+        if !norm_dir.starts_with(&format!("{}/", norm_root.trim_end_matches('/'))) {
+            return Err("caminho de backup fora da pasta gerida pela aplicacao".into());
+        }
+
+        let report = safety_restore_backup(&backup_dir, &quarantine_root, "manual_restore")
+            .map_err(|e| e.to_string())?;
+        let _ = store.update_backup_status(
+            &backup_id,
+            "restored",
+            None,
+            Some(&report.quarantine_dir),
+        );
+        Ok(report)
+    })
+    .await
+    .map_err(|e| format!("erro thread restauro: {e}"))?
 }
 
 #[tauri::command]
@@ -396,7 +591,11 @@ pub fn run() {
             load_library,
             get_cached_analyses,
             start_analysis,
-            cancel_analysis
+            cancel_analysis,
+            check_rekordbox_status,
+            apply_key_changes,
+            list_backups,
+            restore_backup
         ])
         .run(tauri::generate_context!())
         .expect("erro ao arrancar aplicacao Keybox");

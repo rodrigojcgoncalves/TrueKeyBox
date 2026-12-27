@@ -103,6 +103,9 @@ Thumbs.db
 !.vscode/extensions.json
 .idea/
 
+# Notas privadas locais
+docs/notas pessoais/
+
 # ============================================================
 # 7. Exceções explícitas para fixtures sintéticas
 # ============================================================

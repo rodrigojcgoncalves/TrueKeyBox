@@ -46,6 +46,19 @@ pub struct CachedAnalysis {
     pub analyzed_at_utc: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BackupRecord {
+    pub backup_id: String,
+    pub created_at_utc: String,
+    pub source_db_path: String,
+    pub backup_dir: String,
+    pub backup_sha256: String,
+    pub post_write_sha256: Option<String>,
+    pub track_count: usize,
+    pub status: String,
+    pub detail: Option<String>,
+}
+
 pub struct AppStore {
     conn: Connection,
 }
@@ -92,7 +105,19 @@ impl AppStore {
                  fingerprint TEXT NOT NULL,
                  updated_at_utc TEXT NOT NULL
              );
-             CREATE INDEX IF NOT EXISTS idx_content_link_fp ON content_link(fingerprint);",
+             CREATE INDEX IF NOT EXISTS idx_content_link_fp ON content_link(fingerprint);
+             CREATE TABLE IF NOT EXISTS backup_history (
+                 backup_id TEXT PRIMARY KEY,
+                 created_at_utc TEXT NOT NULL,
+                 source_db_path TEXT NOT NULL,
+                 backup_dir TEXT NOT NULL,
+                 backup_sha256 TEXT NOT NULL,
+                 post_write_sha256 TEXT,
+                 track_count INTEGER NOT NULL,
+                 status TEXT NOT NULL,
+                 detail TEXT
+             );
+             CREATE INDEX IF NOT EXISTS idx_backup_history_created ON backup_history(created_at_utc DESC);",
         )?;
         Ok(Self { conn })
     }
@@ -207,6 +232,86 @@ impl AppStore {
             None => Ok(None),
         }
     }
+
+    pub fn record_backup(&self, rec: &BackupRecord) -> Result<(), StoreError> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO backup_history
+             (backup_id, created_at_utc, source_db_path, backup_dir, backup_sha256,
+              post_write_sha256, track_count, status, detail)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                rec.backup_id,
+                rec.created_at_utc,
+                rec.source_db_path,
+                rec.backup_dir,
+                rec.backup_sha256,
+                rec.post_write_sha256,
+                rec.track_count as i64,
+                rec.status,
+                rec.detail,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_backup_status(
+        &self,
+        backup_id: &str,
+        status: &str,
+        post_write_sha256: Option<&str>,
+        detail: Option<&str>,
+    ) -> Result<(), StoreError> {
+        self.conn.execute(
+            "UPDATE backup_history
+             SET status = ?2,
+                 post_write_sha256 = COALESCE(?3, post_write_sha256),
+                 detail = COALESCE(?4, detail)
+             WHERE backup_id = ?1",
+            params![backup_id, status, post_write_sha256, detail],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_backup(&self, backup_id: &str) -> Result<Option<BackupRecord>, StoreError> {
+        self.conn
+            .query_row(
+                "SELECT backup_id, created_at_utc, source_db_path, backup_dir, backup_sha256,
+                        post_write_sha256, track_count, status, detail
+                 FROM backup_history WHERE backup_id = ?1",
+                params![backup_id],
+                row_to_backup_record,
+            )
+            .optional()
+            .map_err(StoreError::from)
+    }
+
+    pub fn list_backups(&self, limit: usize) -> Result<Vec<BackupRecord>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT backup_id, created_at_utc, source_db_path, backup_dir, backup_sha256,
+                    post_write_sha256, track_count, status, detail
+             FROM backup_history
+             ORDER BY created_at_utc DESC, backup_id DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt
+            .query_map(params![limit as i64], row_to_backup_record)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+}
+
+fn row_to_backup_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<BackupRecord> {
+    Ok(BackupRecord {
+        backup_id: r.get(0)?,
+        created_at_utc: r.get(1)?,
+        source_db_path: r.get(2)?,
+        backup_dir: r.get(3)?,
+        backup_sha256: r.get(4)?,
+        post_write_sha256: r.get(5)?,
+        track_count: r.get::<_, i64>(6)?.max(0) as usize,
+        status: r.get(7)?,
+        detail: r.get(8)?,
+    })
 }
 
 /// Deduplica IDs preservando a primeira ocorrencia (para playlists sobrepostas).
@@ -373,5 +478,47 @@ mod tests {
             deduplicate_ids(["a", "b", "a", "c", "b"]),
             vec!["a", "b", "c"]
         );
+    }
+
+    #[test]
+    fn backup_history_records_lists_and_updates_status() {
+        let store = AppStore::open_in_memory().unwrap();
+        let rec1 = BackupRecord {
+            backup_id: "bk-1".into(),
+            created_at_utc: "2026-12-27T01:00:00Z".into(),
+            source_db_path: r"C:\tmp\master.db".into(),
+            backup_dir: r"C:\tmp\backups\bk-1".into(),
+            backup_sha256: "aaa".into(),
+            post_write_sha256: Some("bbb".into()),
+            track_count: 3,
+            status: "applied".into(),
+            detail: None,
+        };
+        let rec2 = BackupRecord {
+            backup_id: "bk-2".into(),
+            created_at_utc: "2026-12-27T02:00:00Z".into(),
+            source_db_path: r"C:\tmp\master.db".into(),
+            backup_dir: r"C:\tmp\backups\bk-2".into(),
+            backup_sha256: "ccc".into(),
+            post_write_sha256: None,
+            track_count: 5,
+            status: "rolled_back_auto".into(),
+            detail: Some("post-check failed".into()),
+        };
+        store.record_backup(&rec1).unwrap();
+        store.record_backup(&rec2).unwrap();
+
+        let list = store.list_backups(10).unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].backup_id, "bk-2");
+        assert_eq!(list[1].backup_id, "bk-1");
+
+        store
+            .update_backup_status("bk-1", "restored", None, Some(r"C:\tmp\q\1"))
+            .unwrap();
+        let updated = store.get_backup("bk-1").unwrap().unwrap();
+        assert_eq!(updated.status, "restored");
+        assert_eq!(updated.post_write_sha256.as_deref(), Some("bbb"));
+        assert_eq!(updated.detail.as_deref(), Some(r"C:\tmp\q\1"));
     }
 }

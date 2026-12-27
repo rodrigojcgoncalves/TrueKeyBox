@@ -78,6 +78,59 @@ export interface BatchSummary {
   cancelled: boolean;
 }
 
+export interface RekordboxStatus {
+  is_running: boolean;
+  processes: string[];
+  checked_at_utc: string;
+}
+
+export interface KeyChangeRequest {
+  content_id: string;
+  expected_old_key_id: string;
+  target_key: CanonicalKey;
+}
+
+export interface AppliedKeyChange {
+  content_id: string;
+  old_key_id: string;
+  new_key_id: string;
+  new_camelot: string;
+  old_track_info_updated: string | null;
+  new_track_info_updated: string;
+}
+
+export interface ApplyOutcome {
+  backup_id: string;
+  created_at_utc: string;
+  backup_dir: string;
+  backup_sha256: string;
+  post_write_sha256: string;
+  applied_count: number;
+  changes: AppliedKeyChange[];
+  pre_local_usn: number;
+  post_local_usn: number;
+  used_single_transaction: boolean;
+}
+
+export interface BackupRecord {
+  backup_id: string;
+  created_at_utc: string;
+  source_db_path: string;
+  backup_dir: string;
+  backup_sha256: string;
+  post_write_sha256: string | null;
+  track_count: number;
+  status: string;
+  detail: string | null;
+}
+
+export interface RestoreReport {
+  backup_id: string;
+  restored_db_path: string;
+  restored_sha256: string;
+  quarantine_dir: string;
+}
+
 const CAMELOT_MAJOR = ["8B", "3B", "10B", "5B", "12B", "7B", "2B", "9B", "4B", "11B", "6B", "1B"];
 const CAMELOT_MINOR = ["5A", "12A", "7A", "2A", "9A", "4A", "11A", "6A", "1A", "8A", "3A", "10A"];
 const CLASSIC_MAJOR = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
