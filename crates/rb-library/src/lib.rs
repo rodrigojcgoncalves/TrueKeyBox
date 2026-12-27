@@ -23,6 +23,7 @@ pub enum LibraryError {
 pub struct TrackSummary {
     pub id: String,
     pub title: String,
+    pub artist: String,
     pub folder_path: String,
     pub bpm_x100: Option<i64>,
     pub key_id: String,
@@ -103,9 +104,15 @@ impl RekordboxLibrary {
         let db = MasterDb::new_with_open_options(&open_path, &opts)
             .map_err(|e| LibraryError::Rbox(e.to_string()))?;
 
-        // 1) djmdKey -> mapeamento dinamico via key-core
+        // 1) djmdKey e djmdArtist -> mapeamento dinamico
         let raw_keys = db.get_keys().map_err(|e| LibraryError::Rbox(e.to_string()))?;
         let key_map = DjmdKeyMap::from_rows(raw_keys.into_iter().map(|k| (k.id, k.name)));
+        let artists_by_id: HashMap<String, String> = db
+            .get_artists()
+            .map_err(|e| LibraryError::Rbox(e.to_string()))?
+            .into_iter()
+            .map(|a| (a.id, a.name))
+            .collect();
 
         // 2) djmdContent -> filtrar estritamente ServiceID == 0 (apenas faixas locais)
         let raw_contents = db.get_contents().map_err(|e| LibraryError::Rbox(e.to_string()))?;
@@ -120,10 +127,17 @@ impl RekordboxLibrary {
             }
             let key_id = c.key_id.unwrap_or_default();
             let (key_raw, key_canonical, key_camelot) = map_key_entry(&key_map, &key_id);
+            let artist = c
+                .artist_id
+                .as_deref()
+                .and_then(|aid| artists_by_id.get(aid))
+                .cloned()
+                .unwrap_or_default();
             local_ids.insert(c.id.clone());
             tracks.push(TrackSummary {
                 id: c.id,
                 title: c.title.unwrap_or_default(),
+                artist,
                 folder_path: c.folder_path.unwrap_or_default(),
                 bpm_x100: c.bpm,
                 key_id,
@@ -311,6 +325,7 @@ mod tests {
         let mk = |id: &str, stock: &str, created: &str| TrackSummary {
             id: id.into(),
             title: id.into(),
+            artist: String::new(),
             folder_path: String::new(),
             bpm_x100: None,
             key_id: "0".into(),

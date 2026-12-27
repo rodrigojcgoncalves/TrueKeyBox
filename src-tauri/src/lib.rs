@@ -1,5 +1,6 @@
 use analysis::{BatchInput, SkeyEngine, PIPELINE_VERSION};
-use app_store::{compute_file_fingerprint, deduplicate_ids, AppStore, CachedAnalysis, TopKeyCandidate};
+use app_store::{compute_file_fingerprint, deduplicate_ids, sha256_file_hex, AppStore, CachedAnalysis, TopKeyCandidate};
+use key_core::CanonicalKey;
 use rb_library::{LibrarySnapshot, RekordboxLibrary};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -28,6 +29,7 @@ struct ProgressEvent {
 struct TrackAnalysisEvent {
     content_id: String,
     from_cache: bool,
+    key: Option<CanonicalKey>,
     camelot: Option<String>,
     confidence: Option<f32>,
     margin: Option<f32>,
@@ -87,6 +89,45 @@ fn load_library(state: State<'_, AppState>) -> Result<LibrarySnapshot, String> {
     let snapshot = RekordboxLibrary::load_default().map_err(|e| e.to_string())?;
     *state.library.lock().map_err(|_| "lock poisoned")? = Some(snapshot.clone());
     Ok(snapshot)
+}
+
+#[tauri::command]
+fn get_cached_analyses(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    model_path: Option<String>,
+) -> Result<Vec<TrackAnalysisEvent>, String> {
+    let model = resolve_model_path(&app, model_path)?;
+    let model_id = sha256_file_hex(&model).map_err(|e| e.to_string())?;
+    let store_path = app_store_path(&app)?;
+    if !store_path.is_file() {
+        return Ok(Vec::new());
+    }
+    let store = AppStore::open(&store_path).map_err(|e| e.to_string())?;
+    let ids: Vec<String> = {
+        let guard = state.library.lock().map_err(|_| "lock poisoned")?;
+        guard
+            .as_ref()
+            .map(|lib| lib.tracks.iter().map(|t| t.id.clone()).collect())
+            .unwrap_or_default()
+    };
+    let mut hits = Vec::new();
+    for cid in ids {
+        if let Ok(Some(hit)) = store.get_by_content_id(&cid, &model_id, PIPELINE_VERSION) {
+            hits.push(TrackAnalysisEvent {
+                content_id: cid,
+                from_cache: true,
+                key: Some(hit.key),
+                camelot: Some(hit.camelot),
+                confidence: Some(hit.confidence),
+                margin: Some(hit.margin),
+                top3: hit.top3,
+                duration_s: Some(hit.duration_s),
+                error: None,
+            });
+        }
+    }
+    Ok(hits)
 }
 
 #[tauri::command]
@@ -160,6 +201,7 @@ async fn start_analysis(
                     TrackAnalysisEvent {
                         content_id: cid.clone(),
                         from_cache: false,
+                        key: None,
                         camelot: None,
                         confidence: None,
                         margin: None,
@@ -180,6 +222,7 @@ async fn start_analysis(
                         TrackAnalysisEvent {
                             content_id: cid.clone(),
                             from_cache: false,
+                            key: None,
                             camelot: None,
                             confidence: None,
                             margin: None,
@@ -207,6 +250,7 @@ async fn start_analysis(
                     TrackAnalysisEvent {
                         content_id: cid.clone(),
                         from_cache: true,
+                        key: Some(hit.key),
                         camelot: Some(hit.camelot),
                         confidence: Some(hit.confidence),
                         margin: Some(hit.margin),
@@ -286,6 +330,7 @@ async fn start_analysis(
                             TrackAnalysisEvent {
                                 content_id: cid,
                                 from_cache: false,
+                                key: Some(rec.key),
                                 camelot: Some(rec.camelot.clone()),
                                 confidence: Some(rec.confidence),
                                 margin: Some(rec.margin),
@@ -306,6 +351,7 @@ async fn start_analysis(
                             TrackAnalysisEvent {
                                 content_id: cid,
                                 from_cache: false,
+                                key: None,
                                 camelot: None,
                                 confidence: None,
                                 margin: None,
@@ -348,6 +394,7 @@ pub fn run() {
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             load_library,
+            get_cached_analyses,
             start_analysis,
             cancel_analysis
         ])
