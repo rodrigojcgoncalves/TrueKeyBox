@@ -5,6 +5,7 @@
 
 use chrono::Utc;
 use diesel::prelude::*;
+use key_core::{parse_scale_name, CanonicalKey};
 use rbox::db::{ConnectionOptions, OpenMode};
 use rbox::masterdb::establish_connection;
 use serde::{Deserialize, Serialize};
@@ -79,12 +80,38 @@ pub struct BackupFileEntry {
     pub sha256: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlannedChangeSummary {
     pub content_id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
     pub old_key_id: String,
+    #[serde(default)]
+    pub old_key: Option<CanonicalKey>,
+    #[serde(default)]
     pub new_key_id: String,
+    #[serde(default)]
+    pub new_key: Option<CanonicalKey>,
+    #[serde(default)]
     pub new_camelot: String,
+}
+
+impl PlannedChangeSummary {
+    /// Devolve `new_key` canonica mesmo em manifestos antigos onde so existia `new_camelot`.
+    pub fn resolved_new_key(&self) -> Option<CanonicalKey> {
+        self.new_key
+            .or_else(|| parse_scale_name(&self.new_camelot).map(|(k, _)| k))
+    }
+}
+
+/// Verifica se existe um ficheiro `-wal` nao vazio junto da BD (sinal de alteracoes pendentes).
+pub fn has_nonempty_wal(db_path: &Path) -> bool {
+    let Some(name) = db_path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let wal = db_path.with_file_name(format!("{name}-wal"));
+    fs::metadata(wal).is_ok_and(|m| m.is_file() && m.len() > 0)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -681,8 +708,11 @@ mod tests {
             &backups_root,
             vec![PlannedChangeSummary {
                 content_id: "test-1".into(),
+                title: "Track One".into(),
                 old_key_id: "0".into(),
+                old_key: None,
                 new_key_id: "520606343".into(),
+                new_key: CanonicalKey::new(9, key_core::Mode::Minor),
                 new_camelot: "8A".into(),
             }],
         )
@@ -734,5 +764,63 @@ mod tests {
         assert!(matches!(err, SafetyError::HashMismatch { .. }));
         // A BD alvo nao foi tocada nem movida para quarentena
         assert_eq!(sha256_file_hex(&test_db).unwrap(), orig_sha);
+    }
+
+    #[test]
+    fn manifest_roundtrips_canonical_details_and_reads_legacy_etapa2_format() {
+        let old_k = CanonicalKey::new(11, key_core::Mode::Major).unwrap(); // 1B
+        let new_k = CanonicalKey::new(4, key_core::Mode::Minor).unwrap(); // 9A
+        let manifest = BackupManifest {
+            backup_id: "20261227T010000Z_1234_001".into(),
+            created_at_utc: "2026-12-27T01:00:00Z".into(),
+            source_db_path: r"C:\tmp\master.db".into(),
+            files: vec![BackupFileEntry {
+                name: "master.db".into(),
+                size_bytes: 1024,
+                sha256: "abc".into(),
+            }],
+            track_count: 1,
+            changes: vec![PlannedChangeSummary {
+                content_id: "99".into(),
+                title: "Industrial Anthem".into(),
+                old_key_id: "2693826130".into(),
+                old_key: Some(old_k),
+                new_key_id: "2025300388".into(),
+                new_key: Some(new_k),
+                new_camelot: "9A".into(),
+            }],
+            pre_integrity_ok: true,
+            post_write_sha256: Some("def".into()),
+        };
+
+        let json = serde_json::to_string(&manifest).unwrap();
+        let parsed: BackupManifest = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.post_write_sha256.as_deref(), Some("def"));
+        assert_eq!(parsed.changes[0].title, "Industrial Anthem");
+        assert_eq!(parsed.changes[0].old_key, Some(old_k));
+        assert_eq!(parsed.changes[0].new_key, Some(new_k));
+
+        // Retrocompatibilidade: manifesto antigo da Etapa 2 sem `title`, `old_key` nem `new_key`
+        let legacy_json = r#"{
+            "backup_id": "20261226T120000Z_0001_000",
+            "created_at_utc": "2026-12-26T12:00:00Z",
+            "source_db_path": "C:\\tmp\\master.db",
+            "files": [{"name": "master.db", "size_bytes": 512, "sha256": "aaa"}],
+            "track_count": 1,
+            "changes": [{
+                "content_id": "42",
+                "old_key_id": "2693826130",
+                "new_key_id": "2025300388",
+                "new_camelot": "9A"
+            }],
+            "pre_integrity_ok": true,
+            "post_write_sha256": "bbb"
+        }"#;
+        let legacy: BackupManifest = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(legacy.changes.len(), 1);
+        assert_eq!(legacy.changes[0].title, "");
+        assert_eq!(legacy.changes[0].old_key, None);
+        assert_eq!(legacy.changes[0].new_key, None);
+        assert_eq!(legacy.changes[0].resolved_new_key(), Some(new_k));
     }
 }

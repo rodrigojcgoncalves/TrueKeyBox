@@ -298,6 +298,18 @@ impl AppStore {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
+
+    /// Devolve `true` se existir algum backup mais recente no historico do que `(created_at_utc, backup_id)`.
+    pub fn has_newer_backup(&self, backup_id: &str, created_at_utc: &str) -> Result<bool, StoreError> {
+        let count: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM backup_history
+             WHERE backup_id != ?1
+               AND (created_at_utc > ?2 OR (created_at_utc = ?2 AND backup_id > ?1))",
+            params![backup_id, created_at_utc],
+            |r| r.get(0),
+        )?;
+        Ok(count > 0)
+    }
 }
 
 fn row_to_backup_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<BackupRecord> {
@@ -520,5 +532,8 @@ mod tests {
         assert_eq!(updated.status, "restored");
         assert_eq!(updated.post_write_sha256.as_deref(), Some("bbb"));
         assert_eq!(updated.detail.as_deref(), Some(r"C:\tmp\q\1"));
+
+        assert!(store.has_newer_backup("bk-1", &rec1.created_at_utc).unwrap());
+        assert!(!store.has_newer_backup("bk-2", &rec2.created_at_utc).unwrap());
     }
 }

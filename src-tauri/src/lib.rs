@@ -8,7 +8,11 @@ use rb_library::{
     apply_key_changes_safe, ApplyOutcome, KeyChangeRequest, LibraryError, LibrarySnapshot,
     RekordboxLibrary,
 };
-use safety::{check_rekordbox_status as safety_check_rb, restore_backup as safety_restore_backup, RekordboxStatus, RestoreReport};
+use safety::{
+    check_rekordbox_status as safety_check_rb, has_nonempty_wal, read_backup_manifest,
+    restore_backup as safety_restore_backup, sha256_file_hex as safety_sha256_file,
+    RekordboxStatus, RestoreReport,
+};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -52,6 +56,27 @@ struct BatchSummary {
     analyzed: usize,
     errors: usize,
     cancelled: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct BackupChangeDetail {
+    content_id: String,
+    title: String,
+    old_key_id: String,
+    old_key: Option<CanonicalKey>,
+    new_key_id: String,
+    new_key: Option<CanonicalKey>,
+    new_camelot: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct BackupDetails {
+    backup_id: String,
+    created_at_utc: String,
+    backup_sha256: String,
+    post_write_sha256: Option<String>,
+    changes: Vec<BackupChangeDetail>,
+    has_subsequent_db_changes: bool,
 }
 
 fn utc_now_string() -> String {
@@ -120,6 +145,104 @@ fn list_backups(app: AppHandle) -> Result<Vec<BackupRecord>, String> {
     }
     let store = AppStore::open(&store_path).map_err(|e| e.to_string())?;
     store.list_backups(50).map_err(|e| e.to_string())
+}
+
+fn ensure_backup_dir_in_root(backup_dir: &PathBuf, backups_root: &PathBuf) -> Result<(), String> {
+    let norm_root = std::path::absolute(backups_root)
+        .unwrap_or_else(|_| backups_root.clone())
+        .to_string_lossy()
+        .replace('\\', "/")
+        .to_ascii_lowercase();
+    let norm_dir = std::path::absolute(backup_dir)
+        .unwrap_or_else(|_| backup_dir.clone())
+        .to_string_lossy()
+        .replace('\\', "/")
+        .to_ascii_lowercase();
+    if !norm_dir.starts_with(&format!("{}/", norm_root.trim_end_matches('/'))) {
+        return Err("caminho de backup fora da pasta gerida pela aplicacao".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_backup_details(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    backup_id: String,
+) -> Result<BackupDetails, String> {
+    let store_path = app_store_path(&app)?;
+    let backups_root = backups_root_path(&app)?;
+    // Fallback de titulos para manifestos legados da Etapa 2 sem campo `title`
+    let titles_by_id: HashMap<String, String> = {
+        let guard = state.library.lock().map_err(|_| "lock poisoned")?;
+        guard
+            .as_ref()
+            .map(|lib| lib.tracks.iter().map(|t| (t.id.clone(), t.title.clone())).collect())
+            .unwrap_or_default()
+    };
+
+    tauri::async_runtime::spawn_blocking(move || -> Result<BackupDetails, String> {
+        let store = AppStore::open(&store_path).map_err(|e| e.to_string())?;
+        let record = store
+            .get_backup(&backup_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("backup nao encontrado no historico: {backup_id}"))?;
+
+        let backup_dir = PathBuf::from(&record.backup_dir);
+        ensure_backup_dir_in_root(&backup_dir, &backups_root)?;
+
+        let manifest = read_backup_manifest(&backup_dir).map_err(|e| e.to_string())?;
+        let has_newer = store
+            .has_newer_backup(&record.backup_id, &record.created_at_utc)
+            .map_err(|e| e.to_string())?;
+
+        let post_write_sha = manifest
+            .post_write_sha256
+            .clone()
+            .or_else(|| record.post_write_sha256.clone());
+
+        let db_path = PathBuf::from(&manifest.source_db_path);
+        let hash_differs = match post_write_sha.as_deref() {
+            Some(expected) => match safety_sha256_file(&db_path) {
+                Ok(current) => current != expected || has_nonempty_wal(&db_path),
+                Err(_) => true,
+            },
+            None => true,
+        };
+
+        let changes = manifest
+            .changes
+            .into_iter()
+            .map(|c| {
+                let resolved_new = c.resolved_new_key();
+                let title = if c.title.is_empty() {
+                    titles_by_id.get(&c.content_id).cloned().unwrap_or_default()
+                } else {
+                    c.title
+                };
+                BackupChangeDetail {
+                    content_id: c.content_id,
+                    title,
+                    old_key_id: c.old_key_id,
+                    old_key: c.old_key,
+                    new_key_id: c.new_key_id,
+                    new_key: resolved_new,
+                    new_camelot: c.new_camelot,
+                }
+            })
+            .collect();
+
+        Ok(BackupDetails {
+            backup_id: manifest.backup_id,
+            created_at_utc: manifest.created_at_utc,
+            backup_sha256: record.backup_sha256,
+            post_write_sha256: post_write_sha,
+            changes,
+            has_subsequent_db_changes: has_newer || hash_differs,
+        })
+    })
+    .await
+    .map_err(|e| format!("erro thread detalhes backup: {e}"))?
 }
 
 #[tauri::command]
@@ -251,19 +374,7 @@ async fn restore_backup(
             .ok_or_else(|| format!("backup nao encontrado no historico: {backup_id}"))?;
 
         let backup_dir = PathBuf::from(&record.backup_dir);
-        let norm_root = std::path::absolute(&backups_root)
-            .unwrap_or(backups_root)
-            .to_string_lossy()
-            .replace('\\', "/")
-            .to_ascii_lowercase();
-        let norm_dir = std::path::absolute(&backup_dir)
-            .unwrap_or_else(|_| backup_dir.clone())
-            .to_string_lossy()
-            .replace('\\', "/")
-            .to_ascii_lowercase();
-        if !norm_dir.starts_with(&format!("{}/", norm_root.trim_end_matches('/'))) {
-            return Err("caminho de backup fora da pasta gerida pela aplicacao".into());
-        }
+        ensure_backup_dir_in_root(&backup_dir, &backups_root)?;
 
         let report = safety_restore_backup(&backup_dir, &quarantine_root, "manual_restore")
             .map_err(|e| e.to_string())?;
@@ -595,6 +706,7 @@ pub fn run() {
             check_rekordbox_status,
             apply_key_changes,
             list_backups,
+            get_backup_details,
             restore_backup
         ])
         .run(tauri::generate_context!())

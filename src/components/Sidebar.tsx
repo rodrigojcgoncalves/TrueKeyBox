@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { LibrarySnapshot, PlaylistNode, RekordboxStatus } from "../types";
+import type { KeyNotation, LibrarySnapshot, PlaylistNode, RekordboxStatus, ThemeMode } from "../types";
 
 export type ActiveView =
   | { kind: "all" }
@@ -10,22 +10,19 @@ interface SidebarProps {
   library: LibrarySnapshot | null;
   rbStatus: RekordboxStatus | null;
   loading: boolean;
-  activeView: ActiveView;
+  activeView: ActiveView | null;
+  theme: ThemeMode;
+  notation: KeyNotation;
+  threshold: number;
   onSelectView: (view: ActiveView) => void;
   onReload: () => void;
-}
-
-function ShieldIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-    </svg>
-  );
+  onOpenSettings: () => void;
+  onToggleTheme: () => void;
 }
 
 function RefreshIcon() {
   return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M21 12a9 9 0 1 1-2.64-6.36" />
       <path d="M21 3v6h-6" />
     </svg>
@@ -34,7 +31,7 @@ function RefreshIcon() {
 
 function ChevronIcon() {
   return (
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M9 18l6-6-6-6" />
     </svg>
   );
@@ -42,27 +39,69 @@ function ChevronIcon() {
 
 function FolderIcon() {
   return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
     </svg>
   );
 }
 
-function ListIcon() {
+function PlaylistIcon() {
   return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-      <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 6h16M4 12h16M4 18h10" />
+    </svg>
+  );
+}
+
+function LibraryIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M9 18V5l12-2v13" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="18" cy="16" r="3" />
     </svg>
   );
 }
 
 function ClockIcon() {
   return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <circle cx="12" cy="12" r="9" />
       <path d="M12 7v5l3 2" />
     </svg>
   );
+}
+
+function SettingsIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+    </svg>
+  );
+}
+
+function SunIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+    </svg>
+  );
+}
+
+function MoonIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z" />
+    </svg>
+  );
+}
+
+function notationShortLabel(n: KeyNotation): string {
+  if (n === "classic") return "Classic";
+  if (n === "openkey") return "Open Key";
+  return "Camelot";
 }
 
 function countSubtreeTracks(node: PlaylistNode): number {
@@ -70,7 +109,19 @@ function countSubtreeTracks(node: PlaylistNode): number {
   return node.children.reduce((acc, c) => acc + countSubtreeTracks(c), 0);
 }
 
-export function Sidebar({ library, rbStatus, loading, activeView, onSelectView, onReload }: SidebarProps) {
+export function Sidebar({
+  library,
+  rbStatus,
+  loading,
+  activeView,
+  theme,
+  notation,
+  threshold,
+  onSelectView,
+  onReload,
+  onOpenSettings,
+  onToggleTheme,
+}: SidebarProps) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
   function toggleFolder(id: string) {
@@ -84,7 +135,7 @@ export function Sidebar({ library, rbStatus, loading, activeView, onSelectView, 
 
   function renderNode(node: PlaylistNode, depth: number) {
     const isOpen = expanded.has(node.id);
-    const isActive = activeView.kind === "playlist" && activeView.id === node.id;
+    const isActive = activeView?.kind === "playlist" && activeView.id === node.id;
     const count = countSubtreeTracks(node);
 
     return (
@@ -92,7 +143,7 @@ export function Sidebar({ library, rbStatus, loading, activeView, onSelectView, 
         <button
           type="button"
           className={`nav-item${isActive ? " active" : ""}`}
-          style={{ paddingLeft: `${8 + depth * 14}px` }}
+          style={{ paddingLeft: `${10 + depth * 14}px` }}
           aria-expanded={node.is_folder ? isOpen : undefined}
           onClick={() => {
             if (node.is_folder) {
@@ -109,7 +160,7 @@ export function Sidebar({ library, rbStatus, loading, activeView, onSelectView, 
           ) : (
             <span style={{ width: 14, flexShrink: 0 }} />
           )}
-          {node.is_folder ? <FolderIcon /> : <ListIcon />}
+          {node.is_folder ? <FolderIcon /> : <PlaylistIcon />}
           <span className="nav-item-name" title={node.name}>
             {node.name || "(sem nome)"}
           </span>
@@ -125,17 +176,16 @@ export function Sidebar({ library, rbStatus, loading, activeView, onSelectView, 
       <div className="sidebar-header">
         <div className="brand-row">
           <h1 className="brand-title">Keybox</h1>
-          <span
-            className={`badge-ro${rbStatus?.is_running ? " is-warn" : ""}`}
-            title={
-              rbStatus?.is_running
-                ? `Processos ativos: ${rbStatus.processes.join(", ")}`
-                : "Escrita protegida com backup automático e rollback"
-            }
+          <button
+            type="button"
+            className="btn btn-icon-only btn-subtle"
+            onClick={onReload}
+            disabled={loading}
+            title="Recarregar biblioteca"
+            aria-label="Recarregar biblioteca"
           >
-            <ShieldIcon />
-            {rbStatus?.is_running ? "RB Aberto" : "Seguro"}
-          </span>
+            <RefreshIcon />
+          </button>
         </div>
 
         <div className="lib-meta">
@@ -146,16 +196,6 @@ export function Sidebar({ library, rbStatus, loading, activeView, onSelectView, 
                 ? "A abrir master.db…"
                 : "Sem biblioteca"}
           </span>
-          <button
-            type="button"
-            className="btn btn-icon-only"
-            onClick={onReload}
-            disabled={loading}
-            title="Recarregar biblioteca"
-            aria-label="Recarregar biblioteca"
-          >
-            <RefreshIcon />
-          </button>
         </div>
 
         {(rbStatus?.is_running || library?.rekordbox_running) && (
@@ -169,7 +209,7 @@ export function Sidebar({ library, rbStatus, loading, activeView, onSelectView, 
         <div className="nav-section-label">Coleção</div>
         <button
           type="button"
-          className={`nav-item${activeView.kind === "recent" ? " active" : ""}`}
+          className={`nav-item${activeView?.kind === "recent" ? " active" : ""}`}
           onClick={() => onSelectView({ kind: "recent" })}
         >
           <ClockIcon />
@@ -178,10 +218,10 @@ export function Sidebar({ library, rbStatus, loading, activeView, onSelectView, 
         </button>
         <button
           type="button"
-          className={`nav-item${activeView.kind === "all" ? " active" : ""}`}
+          className={`nav-item${activeView?.kind === "all" ? " active" : ""}`}
           onClick={() => onSelectView({ kind: "all" })}
         >
-          <ListIcon />
+          <LibraryIcon />
           <span className="nav-item-name">Todas as faixas</span>
           <span className="nav-count">{library ? library.local_track_count : 0}</span>
         </button>
@@ -190,11 +230,30 @@ export function Sidebar({ library, rbStatus, loading, activeView, onSelectView, 
         {library && library.playlist_tree.length > 0 ? (
           library.playlist_tree.map((node) => renderNode(node, 0))
         ) : (
-          <div style={{ padding: "8px", color: "var(--text-muted)", fontSize: 12 }}>
+          <div style={{ padding: "8px 10px", color: "var(--text-muted)", fontSize: 12 }}>
             {loading ? "A carregar árvore…" : "Nenhuma playlist normal encontrada."}
           </div>
         )}
       </nav>
+
+      <div className="sidebar-footer">
+        <button type="button" className="sidebar-settings-btn" onClick={onOpenSettings}>
+          <SettingsIcon />
+          <span className="nav-item-name">Definições</span>
+          <span className="sidebar-prefs-hint">
+            {notationShortLabel(notation)} · {Math.round(threshold * 100)}%
+          </span>
+        </button>
+        <button
+          type="button"
+          className="sidebar-theme-btn"
+          onClick={onToggleTheme}
+          title={theme === "dark" ? "Mudar para modo Claro" : "Mudar para modo Escuro"}
+          aria-label={theme === "dark" ? "Mudar para modo Claro" : "Mudar para modo Escuro"}
+        >
+          {theme === "dark" ? <SunIcon /> : <MoonIcon />}
+        </button>
+      </div>
     </aside>
   );
 }

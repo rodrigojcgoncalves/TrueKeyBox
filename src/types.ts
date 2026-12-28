@@ -7,6 +7,7 @@ export interface CanonicalKey {
 
 export type KeyNotation = "camelot" | "classic" | "openkey";
 export type QuickFilter = "all" | "divergent" | "high" | "low";
+export type ThemeMode = "light" | "dark";
 
 export interface TrackSummary {
   id: string;
@@ -131,6 +132,38 @@ export interface RestoreReport {
   quarantine_dir: string;
 }
 
+export interface BackupChangeDetail {
+  content_id: string;
+  title: string;
+  old_key_id: string;
+  old_key: CanonicalKey | null;
+  new_key_id: string;
+  new_key: CanonicalKey | null;
+  new_camelot: string;
+}
+
+export interface BackupDetails {
+  backup_id: string;
+  created_at_utc: string;
+  backup_sha256: string;
+  post_write_sha256: string | null;
+  changes: BackupChangeDetail[];
+  has_subsequent_db_changes: boolean;
+}
+
+export interface VisibleColumns {
+  artist: boolean;
+  top3: boolean;
+  comment: boolean;
+}
+
+export interface UserPrefs {
+  theme: ThemeMode;
+  notation: KeyNotation;
+  threshold: number;
+  columns: VisibleColumns;
+}
+
 const CAMELOT_MAJOR = ["8B", "3B", "10B", "5B", "12B", "7B", "2B", "9B", "4B", "11B", "6B", "1B"];
 const CAMELOT_MINOR = ["5A", "12A", "7A", "2A", "9A", "4A", "11A", "6A", "1A", "8A", "3A", "10A"];
 const CLASSIC_MAJOR = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
@@ -146,6 +179,11 @@ for (let t = 0; t < 12; t++) {
 
 export const SUPPORTED_EXTS = new Set(["wav", "aif", "aiff", "flac", "mp3"]);
 
+export function camelotToCanonical(camelot: string | null | undefined): CanonicalKey | null {
+  if (!camelot) return null;
+  return CAMELOT_TO_CANON.get(camelot.trim().toUpperCase()) ?? null;
+}
+
 export function formatCanonicalKey(key: CanonicalKey | null, notation: KeyNotation): string {
   if (!key) return "—";
   if (notation === "camelot") {
@@ -159,8 +197,19 @@ export function formatCanonicalKey(key: CanonicalKey | null, notation: KeyNotati
 
 export function formatCamelotInNotation(camelot: string | null, notation: KeyNotation): string {
   if (!camelot) return "—";
-  const c = CAMELOT_TO_CANON.get(camelot);
+  const c = camelotToCanonical(camelot);
   return c ? formatCanonicalKey(c, notation) : camelot;
+}
+
+/** Devolve o numero da roda Camelot (1..12) e modo (A/B) para colorizacao harmonica consistente. */
+export function getCamelotPosition(key: CanonicalKey | null): { num: number; letter: "A" | "B" } | null {
+  if (!key) return null;
+  const cam = key.mode === "Major" ? CAMELOT_MAJOR[key.tonic] : CAMELOT_MINOR[key.tonic];
+  if (!cam) return null;
+  const letter = cam.endsWith("B") ? "B" : "A";
+  const num = parseInt(cam.slice(0, -1), 10);
+  if (Number.isNaN(num) || num < 1 || num > 12) return null;
+  return { num, letter };
 }
 
 export function keysEqual(a: CanonicalKey | null, b: CanonicalKey | null): boolean {
@@ -187,7 +236,7 @@ export function parseCommentKey(comment: string): CanonicalKey | null {
   return CAMELOT_TO_CANON.get(cam) ?? null;
 }
 
-export function shouldAutoPreselect(
+export function isHighConfidenceDivergent(
   track: TrackSummary,
   analysis: TrackAnalysisEvent | undefined,
   threshold: number,
@@ -197,4 +246,87 @@ export function shouldAutoPreselect(
   if (analysis.confidence < threshold) return false;
   if (!track.key_canonical) return false;
   return !keysEqual(track.key_canonical, analysis.key);
+}
+
+function detectDefaultTheme(): ThemeMode {
+  try {
+    if (window.matchMedia?.("(prefers-color-scheme: light)").matches) {
+      return "light";
+    }
+  } catch {
+    // Fallback escuro se matchMedia nao estiver disponivel
+  }
+  return "dark";
+}
+
+export function applyTheme(theme: ThemeMode): void {
+  document.documentElement.setAttribute("data-theme", theme);
+}
+
+const PREFS_STORAGE_KEY_V1 = "keybox:prefs:v1";
+const PREFS_STORAGE_KEY = "keybox:prefs:v2";
+
+const DEFAULT_COLUMNS: VisibleColumns = {
+  artist: true,
+  top3: false,
+  comment: false,
+};
+
+export function loadUserPrefs(): UserPrefs {
+  const defaultTheme = detectDefaultTheme();
+  const parseBase = (raw: string | null) => {
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw) as Partial<UserPrefs>;
+    } catch {
+      return null;
+    }
+  };
+
+  try {
+    const v2 = parseBase(window.localStorage.getItem(PREFS_STORAGE_KEY));
+    // Se ainda nao existir v2, herda tema/notacao/limiar de v1 mas aplica os novos padroes de colunas
+    const source = v2 ?? parseBase(window.localStorage.getItem(PREFS_STORAGE_KEY_V1));
+    const theme: ThemeMode =
+      source?.theme === "light" || source?.theme === "dark" ? source.theme : defaultTheme;
+    const notation: KeyNotation =
+      source?.notation === "classic" || source?.notation === "openkey" || source?.notation === "camelot"
+        ? source.notation
+        : "camelot";
+    const threshold =
+      typeof source?.threshold === "number" && Number.isFinite(source.threshold)
+        ? Math.min(0.95, Math.max(0.4, Math.round(source.threshold * 20) / 20))
+        : 0.65;
+    const cols = v2?.columns;
+    const prefs: UserPrefs = {
+      theme,
+      notation,
+      threshold,
+      columns: {
+        artist: typeof cols?.artist === "boolean" ? cols.artist : DEFAULT_COLUMNS.artist,
+        top3: typeof cols?.top3 === "boolean" ? cols.top3 : DEFAULT_COLUMNS.top3,
+        comment: typeof cols?.comment === "boolean" ? cols.comment : DEFAULT_COLUMNS.comment,
+      },
+    };
+    applyTheme(prefs.theme);
+    return prefs;
+  } catch {
+    const fallback: UserPrefs = {
+      theme: defaultTheme,
+      notation: "camelot",
+      threshold: 0.65,
+      columns: { ...DEFAULT_COLUMNS },
+    };
+    applyTheme(fallback.theme);
+    return fallback;
+  }
+}
+
+export function saveUserPrefs(prefs: UserPrefs): void {
+  applyTheme(prefs.theme);
+  try {
+    window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignora erros de quota ou modo privado
+  }
 }

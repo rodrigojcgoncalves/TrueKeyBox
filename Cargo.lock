@@ -3794,6 +3794,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "diesel",
+ "key-core",
  "rbox",
  "serde",
  "serde_json",

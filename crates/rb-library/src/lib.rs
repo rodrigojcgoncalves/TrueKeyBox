@@ -299,13 +299,17 @@ pub fn build_playlist_tree(mut nodes: Vec<PlaylistNode>) -> Vec<PlaylistNode> {
     roots
 }
 
-/// Ordena IDs de faixas por "Adicionadas recentemente" (StockDate desc, desempate created_at desc).
+pub const RECENTLY_ADDED_LIMIT: usize = 100;
+
+/// Ordena IDs de faixas por "Adicionadas recentemente" (StockDate desc, desempate created_at desc),
+/// limitado as ultimas `RECENTLY_ADDED_LIMIT` (100) faixas.
 pub fn sort_recently_added(tracks: &[TrackSummary]) -> Vec<String> {
     let mut indexed: Vec<(&str, &str, &str)> = tracks
         .iter()
         .map(|t| (t.stock_date.as_str(), t.created_at.as_str(), t.id.as_str()))
         .collect();
     indexed.sort_by(|a, b| b.0.cmp(a.0).then_with(|| b.1.cmp(a.1)).then_with(|| b.2.cmp(a.2)));
+    indexed.truncate(RECENTLY_ADDED_LIMIT);
     indexed.into_iter().map(|(_, _, id)| id.to_string()).collect()
 }
 
@@ -470,6 +474,8 @@ fn apply_key_changes_inner(
                 )));
             }
 
+            let old_key = key_map.canonical_for_id(&actual_old_key_id);
+            let title = item.title.clone().unwrap_or_default();
             let old_tiu = item.track_info_updated.clone();
             let new_tiu = increment_track_info_updated(old_tiu.as_deref());
             item.key_id = Some(target_key_id.clone());
@@ -478,8 +484,11 @@ fn apply_key_changes_inner(
             let camelot = req.target_key.to_camelot().to_string();
             planned.push(PlannedChangeSummary {
                 content_id: req.content_id.clone(),
+                title,
                 old_key_id: actual_old_key_id.clone(),
+                old_key,
                 new_key_id: target_key_id.clone(),
+                new_key: Some(req.target_key),
                 new_camelot: camelot.clone(),
             });
             applied_meta.push(AppliedKeyChange {
@@ -673,6 +682,12 @@ mod tests {
             mk("newest", "2026-12-18", "2026-12-18 22:45:44"),
         ];
         assert_eq!(sort_recently_added(&tracks), vec!["newest", "mid", "old"]);
+
+        // Limite de 100 faixas mais recentes
+        let many: Vec<TrackSummary> = (0..150)
+            .map(|i| mk(&format!("t{i:03}"), &format!("2026-01-{:02}", (i % 28) + 1), &format!("2026-01-01 {:03}", i)))
+            .collect();
+        assert_eq!(sort_recently_added(&many).len(), RECENTLY_ADDED_LIMIT);
     }
 
     #[test]
@@ -719,7 +734,7 @@ mod tests {
         assert_eq!(snap.local_track_count, 4214);
         assert_eq!(snap.skipped_streaming_count, 0);
         assert!(!snap.playlist_tree.is_empty());
-        assert_eq!(snap.recently_added_ids.len(), 4214);
+        assert_eq!(snap.recently_added_ids.len(), RECENTLY_ADDED_LIMIT);
         // Confirmar ordenacao descendente de StockDate nos 2 primeiros registos
         let by_id: HashMap<&str, &TrackSummary> = snap.tracks.iter().map(|t| (t.id.as_str(), t)).collect();
         let first = by_id[snap.recently_added_ids[0].as_str()];
@@ -856,6 +871,15 @@ mod tests {
         assert_ne!(outcome.post_write_sha256, orig_sha);
         assert_eq!(outcome.pre_local_usn, before_usn);
         assert_eq!(outcome.post_local_usn, before_usn + 3);
+
+        // Manifesto deve conter detalhes canonicos por faixa e post_write_sha256
+        let manifest = safety::read_backup_manifest(Path::new(&outcome.backup_dir)).unwrap();
+        assert_eq!(manifest.post_write_sha256.as_deref(), Some(outcome.post_write_sha256.as_str()));
+        assert_eq!(manifest.changes.len(), 3);
+        for (ch, req) in manifest.changes.iter().zip(requests.iter()) {
+            assert_eq!(ch.content_id, req.content_id);
+            assert_eq!(ch.new_key, Some(req.target_key));
+        }
 
         // Integridade SQLCipher + quick_check
         let integrity = check_db_integrity(&test_db).unwrap();
