@@ -1,10 +1,18 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { KeyBadge } from "./KeyBadge";
+import type { Language, Strings } from "../i18n";
 import type { KeyNotation, ThemeMode, UserPrefs, VisibleColumns } from "../types";
 
-type SettingsTab = "general" | "view";
+type SettingsTabId = "general" | "view";
+
+interface SettingsTabDef {
+  id: SettingsTabId;
+  label: string;
+  icon: ReactNode;
+}
 
 interface SettingsDrawerProps {
+  t: Strings;
   open: boolean;
   prefs: UserPrefs;
   busy: boolean;
@@ -34,6 +42,16 @@ function EyeIcon() {
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
       <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+function GlobeIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18" />
+      <path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
     </svg>
   );
 }
@@ -160,6 +178,7 @@ function ToggleSwitch({ icon, label, checked, onChange }: ToggleSwitchProps) {
 }
 
 export function SettingsDrawer({
+  t,
   open,
   prefs,
   busy,
@@ -167,9 +186,50 @@ export function SettingsDrawer({
   onClose,
   onOpenBackups,
 }: SettingsDrawerProps) {
-  const [activeTab, setActiveTab] = useState<SettingsTab>("general");
+  const [activeTab, setActiveTab] = useState<SettingsTabId>("general");
+  const tabRefs = useRef<Partial<Record<SettingsTabId, HTMLButtonElement | null>>>({});
+  const [indicator, setIndicator] = useState<{ left: number; width: number; ready: boolean }>({
+    left: 0,
+    width: 0,
+    ready: false,
+  });
+
+  const tabs: SettingsTabDef[] = [
+    { id: "general", label: t.settings.tabGeneral, icon: <SlidersIcon /> },
+    { id: "view", label: t.settings.tabView, icon: <EyeIcon /> },
+  ];
+
+  const measureIndicator = useCallback(() => {
+    const btn = tabRefs.current[activeTab];
+    if (!btn) return;
+    setIndicator({
+      left: btn.offsetLeft,
+      width: btn.offsetWidth,
+      ready: true,
+    });
+  }, [activeTab]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    measureIndicator();
+  }, [open, activeTab, prefs.language, measureIndicator]);
+
+  useEffect(() => {
+    if (!open) return;
+    window.addEventListener("resize", measureIndicator);
+    return () => window.removeEventListener("resize", measureIndicator);
+  }, [open, measureIndicator]);
 
   if (!open) return null;
+
+  const activeIndex = Math.max(
+    0,
+    tabs.findIndex((tab) => tab.id === activeTab),
+  );
+
+  function setLanguage(language: Language) {
+    onChangePrefs({ ...prefs, language });
+  }
 
   function setTheme(theme: ThemeMode) {
     onChangePrefs({ ...prefs, theme });
@@ -190,6 +250,182 @@ export function SettingsDrawer({
     });
   }
 
+  function renderTabPanel(tabId: SettingsTabId): ReactNode {
+    if (tabId === "general") {
+      return (
+        <>
+          <section className="settings-section">
+            <div className="settings-heading-row">
+              <span className="settings-heading-icon">
+                <GlobeIcon />
+              </span>
+              <h3 className="settings-heading">{t.settings.languageHeading}</h3>
+            </div>
+            <p className="settings-hint">{t.settings.languageHint}</p>
+            <div className="segmented segmented-two" role="group" aria-label={t.settings.languageGroupAriaLabel}>
+              <button
+                type="button"
+                className={`seg-btn${prefs.language === "en" ? " active" : ""}`}
+                onClick={() => setLanguage("en")}
+              >
+                English
+              </button>
+              <button
+                type="button"
+                className={`seg-btn${prefs.language === "pt" ? " active" : ""}`}
+                onClick={() => setLanguage("pt")}
+              >
+                Português
+              </button>
+            </div>
+          </section>
+
+          <section className="settings-section">
+            <div className="settings-heading-row">
+              <span className="settings-heading-icon">
+                <MusicNoteIcon />
+              </span>
+              <h3 className="settings-heading">{t.settings.notationHeading}</h3>
+            </div>
+            <div className="settings-sample-row">
+              <span>{t.settings.notationSample}</span>
+              <KeyBadge canonical={SAMPLE_KEY} notation={prefs.notation} compact />
+            </div>
+            <div className="segmented segmented-full" role="group" aria-label={t.settings.notationGroupAriaLabel}>
+              {(
+                [
+                  ["camelot", "Camelot"],
+                  ["classic", "Classic"],
+                  ["openkey", "Open Key"],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  className={`seg-btn${prefs.notation === val ? " active" : ""}`}
+                  onClick={() => setNotation(val)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="settings-section">
+            <div className="settings-row-head">
+              <div className="settings-heading-row">
+                <span className="settings-heading-icon">
+                  <GaugeIcon />
+                </span>
+                <h3 className="settings-heading">{t.settings.thresholdHeading}</h3>
+              </div>
+              <strong className="settings-value">{Math.round(prefs.threshold * 100)}%</strong>
+            </div>
+            <p className="settings-hint">{t.settings.thresholdHint}</p>
+            <input
+              type="range"
+              className="settings-range"
+              min={0.4}
+              max={0.95}
+              step={0.05}
+              value={prefs.threshold}
+              onChange={(e) => setThreshold(Number(e.target.value))}
+              aria-label={t.settings.thresholdAriaLabel}
+            />
+          </section>
+
+          <section className="settings-section">
+            <div className="settings-heading-row">
+              <span className="settings-heading-icon">
+                <ShieldIcon />
+              </span>
+              <h3 className="settings-heading">{t.settings.safetyHeading}</h3>
+            </div>
+            <p className="settings-hint">
+              {t.settings.safetyHintBeforeCode}
+              <code>master.db</code>
+              {t.settings.safetyHintAfterCode}
+            </p>
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => {
+                onClose();
+                onOpenBackups();
+              }}
+            >
+              <ShieldIcon />
+              {t.settings.openBackups}
+            </button>
+          </section>
+        </>
+      );
+    }
+
+    return (
+      <>
+        <section className="settings-section">
+          <div className="settings-heading-row">
+            <span className="settings-heading-icon">
+              <ContrastIcon />
+            </span>
+            <h3 className="settings-heading">{t.settings.appearanceHeading}</h3>
+          </div>
+          <p className="settings-hint">{t.settings.appearanceHint}</p>
+          <div className="segmented segmented-two" role="group" aria-label={t.settings.themeGroupAriaLabel}>
+            <button
+              type="button"
+              className={`seg-btn${prefs.theme === "light" ? " active" : ""}`}
+              onClick={() => setTheme("light")}
+            >
+              <SunIcon />
+              {t.settings.themeLight}
+            </button>
+            <button
+              type="button"
+              className={`seg-btn${prefs.theme === "dark" ? " active" : ""}`}
+              onClick={() => setTheme("dark")}
+            >
+              <MoonIcon />
+              {t.settings.themeDark}
+            </button>
+          </div>
+        </section>
+
+        <section className="settings-section">
+          <div className="settings-heading-row">
+            <span className="settings-heading-icon">
+              <ColumnsIcon />
+            </span>
+            <h3 className="settings-heading">{t.settings.columnsHeading}</h3>
+          </div>
+          <p className="settings-hint">{t.settings.columnsHint}</p>
+          <div className="settings-switches">
+            <ToggleSwitch
+              icon={<UserIcon />}
+              label={t.settings.colArtist}
+              checked={prefs.columns.artist}
+              onChange={() => toggleColumn("artist")}
+            />
+            <ToggleSwitch
+              icon={<BarsIcon />}
+              label={t.settings.colTop3}
+              checked={prefs.columns.top3}
+              onChange={() => toggleColumn("top3")}
+            />
+            <ToggleSwitch
+              icon={<CommentIcon />}
+              label={t.settings.colComments}
+              checked={prefs.columns.comment}
+              onChange={() => toggleColumn("comment")}
+            />
+          </div>
+        </section>
+      </>
+    );
+  }
+
   return (
     <div className="drawer-backdrop" role="presentation" onClick={onClose}>
       <aside
@@ -201,197 +437,74 @@ export function SettingsDrawer({
       >
         <div className="drawer-header">
           <h2 id="settings-drawer-title" className="modal-title">
-            Definições
+            {t.settings.title}
           </h2>
           <button
             type="button"
             className="btn btn-icon-only btn-subtle"
             onClick={onClose}
-            aria-label="Fechar definições"
+            aria-label={t.settings.closeAriaLabel}
           >
             <CloseIcon />
           </button>
         </div>
 
-        <div className="drawer-tabs" role="tablist" aria-label="Secções de definições">
-          <button
-            type="button"
-            role="tab"
-            id="tab-settings-general"
-            aria-selected={activeTab === "general"}
-            aria-controls="panel-settings-general"
-            className={`drawer-tab${activeTab === "general" ? " active" : ""}`}
-            onClick={() => setActiveTab("general")}
-          >
-            <SlidersIcon />
-            Geral
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="tab-settings-view"
-            aria-selected={activeTab === "view"}
-            aria-controls="panel-settings-view"
-            className={`drawer-tab${activeTab === "view" ? " active" : ""}`}
-            onClick={() => setActiveTab("view")}
-          >
-            <EyeIcon />
-            Ver
-          </button>
+        <div className="drawer-tabs" role="tablist" aria-label={t.settings.tabsAriaLabel}>
+          {tabs.map((tab) => {
+            const isActive = tab.id === activeTab;
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[tab.id] = el;
+                }}
+                type="button"
+                role="tab"
+                id={`tab-settings-${tab.id}`}
+                aria-selected={isActive}
+                aria-controls={`panel-settings-${tab.id}`}
+                className={`drawer-tab${isActive ? " active" : ""}`}
+                onClick={() => setActiveTab(tab.id)}
+              >
+                {tab.icon}
+                {tab.label}
+              </button>
+            );
+          })}
+          {indicator.ready && (
+            <span
+              className="drawer-tab-indicator"
+              aria-hidden="true"
+              style={{
+                transform: `translateX(${indicator.left}px)`,
+                width: `${indicator.width}px`,
+              }}
+            />
+          )}
         </div>
 
-        <div
-          className="drawer-body"
-          role="tabpanel"
-          id={activeTab === "general" ? "panel-settings-general" : "panel-settings-view"}
-          aria-labelledby={activeTab === "general" ? "tab-settings-general" : "tab-settings-view"}
-        >
-          {activeTab === "general" ? (
-            <>
-              <section className="settings-section">
-                <div className="settings-heading-row">
-                  <span className="settings-heading-icon">
-                    <MusicNoteIcon />
-                  </span>
-                  <h3 className="settings-heading">Notação de tonalidade</h3>
-                </div>
-                <div className="settings-sample-row">
-                  <span>Exemplo (Lá menor):</span>
-                  <KeyBadge canonical={SAMPLE_KEY} notation={prefs.notation} compact />
-                </div>
-                <div className="segmented segmented-full" role="group" aria-label="Notação de tonalidade">
-                  {(
-                    [
-                      ["camelot", "Camelot"],
-                      ["classic", "Classic"],
-                      ["openkey", "Open Key"],
-                    ] as const
-                  ).map(([val, label]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      className={`seg-btn${prefs.notation === val ? " active" : ""}`}
-                      onClick={() => setNotation(val)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </section>
-
-              <section className="settings-section">
-                <div className="settings-row-head">
-                  <div className="settings-heading-row">
-                    <span className="settings-heading-icon">
-                      <GaugeIcon />
-                    </span>
-                    <h3 className="settings-heading">Limiar de confiança alta</h3>
-                  </div>
-                  <strong className="settings-value">{Math.round(prefs.threshold * 100)}%</strong>
-                </div>
-                <p className="settings-hint">
-                  Define o mínimo usado no filtro «Alta conf.» e no atalho «Selecionar divergentes».
-                </p>
-                <input
-                  type="range"
-                  className="settings-range"
-                  min={0.4}
-                  max={0.95}
-                  step={0.05}
-                  value={prefs.threshold}
-                  onChange={(e) => setThreshold(Number(e.target.value))}
-                  aria-label="Limiar de confiança alta"
-                />
-              </section>
-
-              <section className="settings-section">
-                <div className="settings-heading-row">
-                  <span className="settings-heading-icon">
-                    <ShieldIcon />
-                  </span>
-                  <h3 className="settings-heading">Segurança e Backups</h3>
-                </div>
-                <p className="settings-hint">
-                  Consulta o histórico de lotes gravados na <code>master.db</code>, inspeciona cada faixa alterada e
-                  restaura qualquer backup verificado por SHA-256.
-                </p>
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={busy}
-                  onClick={() => {
-                    onClose();
-                    onOpenBackups();
-                  }}
+        <div className="drawer-panels-viewport">
+          <div
+            className="drawer-panels-track"
+            style={{ transform: `translateX(-${activeIndex * 100}%)` }}
+          >
+            {tabs.map((tab) => {
+              const isActive = tab.id === activeTab;
+              return (
+                <div
+                  key={tab.id}
+                  className="drawer-panel-slide"
+                  role="tabpanel"
+                  id={`panel-settings-${tab.id}`}
+                  aria-labelledby={`tab-settings-${tab.id}`}
+                  aria-hidden={!isActive}
+                  inert={!isActive}
                 >
-                  <ShieldIcon />
-                  Backups / Rollback
-                </button>
-              </section>
-            </>
-          ) : (
-            <>
-              <section className="settings-section">
-                <div className="settings-heading-row">
-                  <span className="settings-heading-icon">
-                    <ContrastIcon />
-                  </span>
-                  <h3 className="settings-heading">Aparência</h3>
+                  {renderTabPanel(tab.id)}
                 </div>
-                <p className="settings-hint">Alterna instantaneamente entre o modo Claro suave e o modo Escuro.</p>
-                <div className="segmented segmented-two" role="group" aria-label="Tema da interface">
-                  <button
-                    type="button"
-                    className={`seg-btn${prefs.theme === "light" ? " active" : ""}`}
-                    onClick={() => setTheme("light")}
-                  >
-                    <SunIcon />
-                    Claro
-                  </button>
-                  <button
-                    type="button"
-                    className={`seg-btn${prefs.theme === "dark" ? " active" : ""}`}
-                    onClick={() => setTheme("dark")}
-                  >
-                    <MoonIcon />
-                    Escuro
-                  </button>
-                </div>
-              </section>
-
-              <section className="settings-section">
-                <div className="settings-heading-row">
-                  <span className="settings-heading-icon">
-                    <ColumnsIcon />
-                  </span>
-                  <h3 className="settings-heading">Colunas da tabela</h3>
-                </div>
-                <p className="settings-hint">
-                  Ativa ou oculta colunas secundárias para manter a tabela compacta sem scroll horizontal.
-                </p>
-                <div className="settings-switches">
-                  <ToggleSwitch
-                    icon={<UserIcon />}
-                    label="Artista"
-                    checked={prefs.columns.artist}
-                    onChange={() => toggleColumn("artist")}
-                  />
-                  <ToggleSwitch
-                    icon={<BarsIcon />}
-                    label="Alternativas (Top-3)"
-                    checked={prefs.columns.top3}
-                    onChange={() => toggleColumn("top3")}
-                  />
-                  <ToggleSwitch
-                    icon={<CommentIcon />}
-                    label="Comentários"
-                    checked={prefs.columns.comment}
-                    onChange={() => toggleColumn("comment")}
-                  />
-                </div>
-              </section>
-            </>
-          )}
+              );
+            })}
+          </div>
         </div>
       </aside>
     </div>

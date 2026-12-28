@@ -5,12 +5,19 @@ import { Sidebar, type ActiveView } from "./components/Sidebar";
 import { ReviewTable } from "./components/ReviewTable";
 import { SettingsDrawer } from "./components/SettingsDrawer";
 import { BackupsModal } from "./components/BackupsModal";
+import { BrandMark } from "./components/BrandMark";
 import { KeyBadge } from "./components/KeyBadge";
+import { STRINGS } from "./i18n";
 import {
+  camelotToCanonical,
+  extractExt,
+  formatCanonicalKey,
+  getKeySortRank,
   isHighConfidenceDivergent,
   isSupportedFormat,
   keysEqual,
   loadUserPrefs,
+  parseCommentKey,
   saveUserPrefs,
   type ApplyOutcome,
   type BackupRecord,
@@ -22,6 +29,9 @@ import {
   type QuickFilter,
   type RekordboxStatus,
   type RestoreReport,
+  type SortDirection,
+  type SortKey,
+  type SortState,
   type TrackAnalysisEvent,
   type TrackSummary,
   type UserPrefs,
@@ -78,6 +88,34 @@ function ArrowRightIcon() {
   );
 }
 
+function compareNullable<T>(
+  a: T | null,
+  b: T | null,
+  dir: SortDirection,
+  cmp: (x: T, y: T) => number,
+): number {
+  if (a === null && b === null) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  const res = cmp(a, b);
+  return dir === "asc" ? res : -res;
+}
+
+function statusSortRank(
+  track: TrackSummary,
+  analysis: TrackAnalysisEvent | undefined,
+  activeTrackId: string | null,
+): number {
+  if (activeTrackId === track.id) return 0;
+  if (!isSupportedFormat(track.folder_path)) return 6;
+  if (analysis?.error) return 5;
+  if (analysis?.key) {
+    if (!keysEqual(track.key_canonical, analysis.key)) return 1;
+    return analysis.from_cache ? 3 : 2;
+  }
+  return 4;
+}
+
 export default function App() {
   const [library, setLibrary] = useState<LibrarySnapshot | null>(null);
   const [loadingLib, setLoadingLib] = useState(true);
@@ -87,6 +125,7 @@ export default function App() {
   const [prefs, setPrefs] = useState<UserPrefs>(() => loadUserPrefs());
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<SortState | null>(null);
 
   const [analyses, setAnalyses] = useState<Record<string, TrackAnalysisEvent>>({});
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -110,7 +149,8 @@ export default function App() {
   const [restoring, setRestoring] = useState(false);
   const [actionNotice, setActionNotice] = useState<ActionNotice | null>(null);
 
-  const { theme, notation, threshold, columns } = prefs;
+  const { language, theme, notation, threshold, columns } = prefs;
+  const t = STRINGS[language];
 
   function handleUpdatePrefs(next: UserPrefs) {
     setPrefs(next);
@@ -124,24 +164,36 @@ export default function App() {
   function handleSelectView(view: ActiveView) {
     setActiveView(view);
     setSelectedIds(new Set());
+    setSort(null);
   }
 
-  const refreshRbStatus = useCallback(async (silent = false): Promise<RekordboxStatus | null> => {
-    if (rbCheckInFlight.current) return null;
-    rbCheckInFlight.current = true;
-    try {
-      const status = await invoke<RekordboxStatus>("check_rekordbox_status");
-      setRbStatus(status);
-      return status;
-    } catch (e) {
-      if (!silent) {
-        setActionNotice({ kind: "err", text: `Erro ao verificar Rekordbox: ${String(e)}` });
-      }
+  function handleToggleSort(key: SortKey) {
+    setSort((prev) => {
+      if (!prev || prev.key !== key) return { key, direction: "asc" };
+      if (prev.direction === "asc") return { key, direction: "desc" };
       return null;
-    } finally {
-      rbCheckInFlight.current = false;
-    }
-  }, []);
+    });
+  }
+
+  const refreshRbStatus = useCallback(
+    async (silent = false): Promise<RekordboxStatus | null> => {
+      if (rbCheckInFlight.current) return null;
+      rbCheckInFlight.current = true;
+      try {
+        const status = await invoke<RekordboxStatus>("check_rekordbox_status");
+        setRbStatus(status);
+        return status;
+      } catch (e) {
+        if (!silent) {
+          setActionNotice({ kind: "err", text: STRINGS[language].notices.rbCheckError(String(e)) });
+        }
+        return null;
+      } finally {
+        rbCheckInFlight.current = false;
+      }
+    },
+    [language],
+  );
 
   const loadLibrary = useCallback(async () => {
     setLoadingLib(true);
@@ -248,7 +300,7 @@ export default function App() {
   const tracksById = useMemo(() => {
     const map = new Map<string, TrackSummary>();
     if (library) {
-      for (const t of library.tracks) map.set(t.id, t);
+      for (const tr of library.tracks) map.set(tr.id, tr);
     }
     return map;
   }, [library]);
@@ -259,41 +311,120 @@ export default function App() {
     if (activeView.kind === "recent") {
       return library.recently_added_ids
         .map((id) => tracksById.get(id))
-        .filter((t): t is TrackSummary => Boolean(t));
+        .filter((tr): tr is TrackSummary => Boolean(tr));
     }
     const pl = findPlaylistById(library.playlist_tree, activeView.id);
     if (!pl) return [];
     return pl.track_ids
       .map((id) => tracksById.get(id))
-      .filter((t): t is TrackSummary => Boolean(t));
+      .filter((tr): tr is TrackSummary => Boolean(tr));
   }, [library, activeView, tracksById]);
 
   const visibleTracks = useMemo<TrackSummary[]>(() => {
     const q = search.trim().toLowerCase();
-    return viewTracks.filter((t) => {
-      if (q && !t.title.toLowerCase().includes(q) && !t.artist.toLowerCase().includes(q)) {
+    const filtered = viewTracks.filter((tr) => {
+      if (q && !tr.title.toLowerCase().includes(q) && !tr.artist.toLowerCase().includes(q)) {
         return false;
       }
       if (quickFilter === "all") return true;
-      const a = analyses[t.id];
+      const a = analyses[tr.id];
       if (!a || a.error || !a.key || a.confidence === null) return false;
-      if (quickFilter === "divergent") return !keysEqual(t.key_canonical, a.key);
+      if (quickFilter === "divergent") return !keysEqual(tr.key_canonical, a.key);
       if (quickFilter === "high") return a.confidence >= threshold;
       return a.confidence < threshold;
     });
-  }, [viewTracks, search, quickFilter, analyses, threshold]);
+
+    if (!sort) return filtered;
+
+    const dir = sort.direction;
+    const strCmp = (x: string, y: string) =>
+      x.localeCompare(y, t.locale, { numeric: true, sensitivity: "base" });
+    const numCmp = (x: number, y: number) => x - y;
+
+    const indexed = filtered.map((track, idx) => ({ track, idx }));
+    indexed.sort((a, b) => {
+      let diff = 0;
+      const ta = a.track;
+      const tb = b.track;
+      const aa = analyses[ta.id];
+      const ab = analyses[tb.id];
+
+      switch (sort.key) {
+        case "title": {
+          const va = ta.title.trim() || null;
+          const vb = tb.title.trim() || null;
+          diff = compareNullable(va, vb, dir, strCmp);
+          break;
+        }
+        case "artist": {
+          const va = ta.artist.trim() || null;
+          const vb = tb.artist.trim() || null;
+          diff = compareNullable(va, vb, dir, strCmp);
+          break;
+        }
+        case "fmt": {
+          const va = extractExt(ta.folder_path) || null;
+          const vb = extractExt(tb.folder_path) || null;
+          diff = compareNullable(va, vb, dir, strCmp);
+          break;
+        }
+        case "bpm": {
+          const va = ta.bpm_x100 && ta.bpm_x100 > 0 ? ta.bpm_x100 : null;
+          const vb = tb.bpm_x100 && tb.bpm_x100 > 0 ? tb.bpm_x100 : null;
+          diff = compareNullable(va, vb, dir, numCmp);
+          break;
+        }
+        case "currentKey": {
+          const va = getKeySortRank(ta.key_canonical, notation);
+          const vb = getKeySortRank(tb.key_canonical, notation);
+          diff = compareNullable(va, vb, dir, numCmp);
+          break;
+        }
+        case "newKey": {
+          const ka = aa && !aa.error ? (aa.key ?? camelotToCanonical(aa.camelot)) : null;
+          const kb = ab && !ab.error ? (ab.key ?? camelotToCanonical(ab.camelot)) : null;
+          const va = getKeySortRank(ka, notation);
+          const vb = getKeySortRank(kb, notation);
+          diff = compareNullable(va, vb, dir, numCmp);
+          break;
+        }
+        case "confidence": {
+          const va = aa && !aa.error && aa.confidence !== null ? aa.confidence : null;
+          const vb = ab && !ab.error && ab.confidence !== null ? ab.confidence : null;
+          diff = compareNullable(va, vb, dir, numCmp);
+          break;
+        }
+        case "comment": {
+          const ca = parseCommentKey(ta.comment);
+          const cb = parseCommentKey(tb.comment);
+          const va = ca ? formatCanonicalKey(ca, notation) : null;
+          const vb = cb ? formatCanonicalKey(cb, notation) : null;
+          diff = compareNullable(va, vb, dir, strCmp);
+          break;
+        }
+        case "status": {
+          const va = statusSortRank(ta, aa, activeSingleTrackId);
+          const vb = statusSortRank(tb, ab, activeSingleTrackId);
+          diff = dir === "asc" ? va - vb : vb - va;
+          break;
+        }
+      }
+      return diff !== 0 ? diff : a.idx - b.idx;
+    });
+
+    return indexed.map((entry) => entry.track);
+  }, [viewTracks, search, quickFilter, analyses, threshold, sort, notation, activeSingleTrackId, t.locale]);
 
   const visibleSupportedIds = useMemo(
-    () => visibleTracks.filter((t) => isSupportedFormat(t.folder_path)).map((t) => t.id),
+    () => visibleTracks.filter((tr) => isSupportedFormat(tr.folder_path)).map((tr) => tr.id),
     [visibleTracks],
   );
 
-  // Selecao explicita dentro da vista atual (zero faixas marcadas por defeito)
   const selectedInViewIds = useMemo(() => {
     const list: string[] = [];
-    for (const t of viewTracks) {
-      if (selectedIds.has(t.id) && isSupportedFormat(t.folder_path)) {
-        list.push(t.id);
+    for (const tr of viewTracks) {
+      if (selectedIds.has(tr.id) && isSupportedFormat(tr.folder_path)) {
+        list.push(tr.id);
       }
     }
     return list;
@@ -301,9 +432,9 @@ export default function App() {
 
   const eligibleDivergentIds = useMemo(() => {
     const list: string[] = [];
-    for (const t of visibleTracks) {
-      if (isHighConfidenceDivergent(t, analyses[t.id], threshold)) {
-        list.push(t.id);
+    for (const tr of visibleTracks) {
+      if (isHighConfidenceDivergent(tr, analyses[tr.id], threshold)) {
+        list.push(tr.id);
       }
     }
     return list;
@@ -319,17 +450,17 @@ export default function App() {
 
   const applicableChanges = useMemo(() => {
     const list: { track: TrackSummary; analysis: TrackAnalysisEvent; request: KeyChangeRequest }[] = [];
-    for (const t of viewTracks) {
-      if (!selectedIds.has(t.id)) continue;
-      const a = analyses[t.id];
+    for (const tr of viewTracks) {
+      if (!selectedIds.has(tr.id)) continue;
+      const a = analyses[tr.id];
       if (!a || a.error || !a.key) continue;
-      if (keysEqual(t.key_canonical, a.key)) continue;
+      if (keysEqual(tr.key_canonical, a.key)) continue;
       list.push({
-        track: t,
+        track: tr,
         analysis: a,
         request: {
-          content_id: t.id,
-          expected_old_key_id: t.key_id,
+          content_id: tr.id,
+          expected_old_key_id: tr.key_id,
           target_key: a.key,
         },
       });
@@ -417,7 +548,7 @@ export default function App() {
     if (!status || status.is_running) {
       setActionNotice({
         kind: "err",
-        text: `Escrita bloqueada: fecha ${status?.processes.join(", ") || "o Rekordbox"} antes de aplicar.`,
+        text: t.notices.writeBlockedClose(status?.processes.join(", ") || "Rekordbox"),
       });
       return;
     }
@@ -431,7 +562,7 @@ export default function App() {
       setConfirmApplyOpen(false);
       setActionNotice({
         kind: "err",
-        text: `Escrita bloqueada: ${status?.processes.join(", ") || "Rekordbox"} está aberto.`,
+        text: t.notices.writeBlockedOpen(status?.processes.join(", ") || "Rekordbox"),
       });
       return;
     }
@@ -446,7 +577,7 @@ export default function App() {
       setSelectedIds(new Set());
       setActionNotice({
         kind: "ok",
-        text: `${outcome.applied_count} faixa(s) atualizada(s) em master.db.`,
+        text: t.notices.appliedOk(outcome.applied_count),
         backupId: outcome.backup_id,
       });
       await loadLibrary();
@@ -470,7 +601,7 @@ export default function App() {
       ]);
       setBackups(list);
     } catch (e) {
-      setActionNotice({ kind: "err", text: `Erro ao listar backups: ${String(e)}` });
+      setActionNotice({ kind: "err", text: t.notices.listBackupsError(String(e)) });
     } finally {
       setLoadingBackups(false);
     }
@@ -482,7 +613,7 @@ export default function App() {
     if (!status || status.is_running) {
       setActionNotice({
         kind: "err",
-        text: `Restauro bloqueado: fecha ${status?.processes.join(", ") || "o Rekordbox"} antes de restaurar.`,
+        text: t.notices.restoreBlocked(status?.processes.join(", ") || "Rekordbox"),
       });
       return;
     }
@@ -497,12 +628,12 @@ export default function App() {
       setSelectedIds(new Set());
       setActionNotice({
         kind: "ok",
-        text: `Backup ${report.backup_id} restaurado (SHA-256 ${report.restored_sha256.slice(0, 10)}…).`,
+        text: t.notices.restoredOk(report.backup_id, report.restored_sha256.slice(0, 10)),
       });
       await loadLibrary();
       await refreshRbStatus(true);
     } catch (e) {
-      setActionNotice({ kind: "err", text: `Erro ao restaurar: ${String(e)}` });
+      setActionNotice({ kind: "err", text: t.notices.restoreError(String(e)) });
     } finally {
       setRestoring(false);
     }
@@ -512,8 +643,8 @@ export default function App() {
     selectedInViewIds.length > 0 ? selectedInViewIds.length : visibleSupportedIds.length;
   const analyzeButtonLabel =
     selectedInViewIds.length > 0
-      ? `Analisar selecionadas (${selectedInViewIds.length})`
-      : `Analisar visíveis (${visibleSupportedIds.length})`;
+      ? t.toolbar.analyzeSelected(selectedInViewIds.length)
+      : t.toolbar.analyzeVisible(visibleSupportedIds.length);
 
   const progressPct =
     progress && progress.total > 0 ? Math.min(100, Math.round((progress.completed / progress.total) * 100)) : 0;
@@ -523,6 +654,7 @@ export default function App() {
   return (
     <div className="app-shell">
       <Sidebar
+        t={t}
         library={library}
         rbStatus={rbStatus}
         loading={loadingLib}
@@ -541,26 +673,26 @@ export default function App() {
 
       <main className={`workspace${!activeView ? " is-welcome" : ""}`}>
         {activeView && (
-          <header className="toolbar" aria-label="Controlos de revisão e análise">
+          <header className="toolbar" aria-label={t.toolbar.ariaLabel}>
             <div className="search-box">
               <SearchIcon />
               <input
                 type="search"
                 className="search-input"
-                placeholder="Pesquisar título ou artista…"
+                placeholder={t.toolbar.searchPlaceholder}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                aria-label="Pesquisar por título ou artista"
+                aria-label={t.toolbar.searchAriaLabel}
               />
             </div>
 
-            <div className="segmented" role="group" aria-label="Filtro rápido">
+            <div className="segmented" role="group" aria-label={t.toolbar.filterGroupAriaLabel}>
               {(
                 [
-                  ["all", "Todas"],
-                  ["divergent", "Divergentes"],
-                  ["high", "Alta conf."],
-                  ["low", "Baixa conf."],
+                  ["all", t.toolbar.filterAll],
+                  ["divergent", t.toolbar.filterDivergent],
+                  ["high", t.toolbar.filterHigh],
+                  ["low", t.toolbar.filterLow],
                 ] as const
               ).map(([val, label]) => (
                 <button
@@ -578,7 +710,7 @@ export default function App() {
               {analyzing ? (
                 <button type="button" className="btn btn-danger" onClick={() => void handleCancelAnalysis()}>
                   <StopIcon />
-                  Cancelar
+                  {t.toolbar.cancel}
                 </button>
               ) : (
                 <button
@@ -609,72 +741,67 @@ export default function App() {
                   <div className="progress-fill" style={{ width: `${progressPct}%` }} />
                 </div>
                 <span>
-                  A analisar {progress.completed} de {progress.total} faixas ({progressPct}%) · em cache:{" "}
-                  {progress.from_cache}
+                  {t.progress.analyzing(progress.completed, progress.total, progressPct, progress.from_cache)}
                 </span>
               </>
             ) : analysisError ? (
-              <span className="status-msg-err">Erro na análise: {analysisError}</span>
+              <span className="status-msg-err">{t.progress.error(analysisError)}</span>
             ) : lastSummary ? (
               <span>
-                {lastSummary.cancelled ? "Análise cancelada" : "Análise concluída"} · {lastSummary.from_cache} em cache
-                {" · "}
-                {lastSummary.analyzed} analisadas
-                {lastSummary.errors > 0 ? ` · ${lastSummary.errors} erro(s)` : ""}
+                {lastSummary.cancelled ? t.progress.cancelled : t.progress.finished} ·{" "}
+                {t.progress.summary(lastSummary.from_cache, lastSummary.analyzed, lastSummary.errors)}
               </span>
             ) : null}
           </div>
         )}
 
         {loadingLib && activeView ? (
-          <div className="skeleton-list" aria-label="A carregar biblioteca">
+          <div className="skeleton-list" aria-label={t.states.loadingLibrary}>
             {Array.from({ length: 12 }).map((_, i) => (
               <div key={i} className="skeleton-row" />
             ))}
           </div>
         ) : libError ? (
           <div className="state-panel">
-            <h2>Não foi possível ler a biblioteca do Rekordbox</h2>
+            <h2>{t.states.libraryErrorTitle}</h2>
             <p>{libError}</p>
             <button type="button" className="btn" onClick={() => void loadLibrary()}>
-              Tentar novamente
+              {t.states.retry}
             </button>
           </div>
         ) : !activeView ? (
           <section className="welcome-view" aria-labelledby="welcome-heading">
             <div className="welcome-content">
               <div className="welcome-header">
+                <div className="welcome-brand-row">
+                  <BrandMark size={32} />
+                  <span className="welcome-brand-name">TrueKeyBox</span>
+                </div>
                 <h2 id="welcome-heading" className="welcome-title">
-                  Selecione uma playlist para começar
+                  {t.welcome.title}
                 </h2>
                 <p className="welcome-lead">
-                  Revê e corrige as tonalidades da tua biblioteca Rekordbox diretamente na <code>master.db</code>, sem
-                  nunca modificar os ficheiros de áudio.
+                  {t.welcome.leadBeforeCode}
+                  <code>master.db</code>
+                  {t.welcome.leadAfterCode}
                 </p>
               </div>
 
               <ol className="welcome-steps">
                 <li className="welcome-step-card">
                   <span className="welcome-step-num" aria-hidden="true">1</span>
-                  <strong>Fecha o Rekordbox antes de gravar</strong>
-                  <span>
-                    Podes navegar e analisar com ele aberto; a escrita e o restauro desbloqueiam automaticamente ao
-                    fechar.
-                  </span>
+                  <strong>{t.welcome.step1Title}</strong>
+                  <span>{t.welcome.step1Body}</span>
                 </li>
                 <li className="welcome-step-card">
                   <span className="welcome-step-num" aria-hidden="true">2</span>
-                  <strong>Escolhe uma playlist ou «Adicionadas recentemente»</strong>
-                  <span>
-                    Seleciona na barra lateral um lote focado sem carregar toda a biblioteca de uma vez.
-                  </span>
+                  <strong>{t.welcome.step2Title}</strong>
+                  <span>{t.welcome.step2Body}</span>
                 </li>
                 <li className="welcome-step-card">
                   <span className="welcome-step-num" aria-hidden="true">3</span>
-                  <strong>Analisa, revê a confiança e aplica</strong>
-                  <span>
-                    Cada escrita cria um backup atómico verificado por SHA-256 com rollback completo nas Definições.
-                  </span>
+                  <strong>{t.welcome.step3Title}</strong>
+                  <span>{t.welcome.step3Body}</span>
                 </li>
               </ol>
 
@@ -685,14 +812,14 @@ export default function App() {
                     className="btn"
                     onClick={() => handleSelectView({ kind: "recent" })}
                   >
-                    Abrir «Adicionadas recentemente» ({library.recently_added_ids.length})
+                    {t.welcome.openRecent(library.recently_added_ids.length)}
                   </button>
                   <button
                     type="button"
                     className="btn btn-subtle"
                     onClick={() => setSettingsOpen(true)}
                   >
-                    Definições e Backups
+                    {t.welcome.openSettings}
                   </button>
                 </div>
               )}
@@ -700,14 +827,17 @@ export default function App() {
           </section>
         ) : (
           <ReviewTable
+            t={t}
             tracks={visibleTracks}
             analyses={analyses}
             selectedIds={selectedIds}
             notation={notation}
             threshold={threshold}
             visibleColumns={columns}
+            sort={sort}
             busyOp={busyOp}
             activeTrackId={activeSingleTrackId}
+            onToggleSort={handleToggleSort}
             onToggleTrack={handleToggleTrack}
             onToggleHeaderCheckbox={handleToggleHeaderCheckbox}
             onClearSelection={handleClearSelection}
@@ -719,10 +849,13 @@ export default function App() {
           <div className="statusbar-left">
             <span>
               {activeView
-                ? `${visibleTracks.length.toLocaleString("pt-PT")} visíveis · ${selectedInViewIds.length.toLocaleString("pt-PT")} selecionadas`
+                ? t.footer.viewSummary(
+                    visibleTracks.length.toLocaleString(t.locale),
+                    selectedInViewIds.length.toLocaleString(t.locale),
+                  )
                 : library
-                  ? `${library.local_track_count.toLocaleString("pt-PT")} faixas locais · escolhe uma playlist`
-                  : "A carregar biblioteca…"}
+                  ? t.footer.welcomeSummary(library.local_track_count.toLocaleString(t.locale))
+                  : t.footer.loadingLibrary}
             </span>
 
             {activeView && eligibleDivergentIds.length > 0 && (
@@ -731,11 +864,11 @@ export default function App() {
                 className="btn btn-subtle"
                 disabled={busyOp}
                 onClick={handleSelectDivergents}
-                title={`Selecionar faixas divergentes com confiança ≥ ${Math.round(threshold * 100)}%`}
+                title={t.footer.selectDivergentsTitle(Math.round(threshold * 100))}
               >
                 {allDivergentAlreadySelected
-                  ? "Limpar seleção"
-                  : `Selecionar divergentes (${eligibleDivergentIds.length})`}
+                  ? t.footer.clearSelection
+                  : t.footer.selectDivergents(eligibleDivergentIds.length)}
               </button>
             )}
 
@@ -750,7 +883,7 @@ export default function App() {
                     className="btn-ghost-link"
                     onClick={() => void handleOpenBackupsModal(actionNotice.backupId ?? null)}
                   >
-                    Ver detalhes do backup
+                    {t.footer.viewBackupDetails}
                   </button>
                 )}
               </span>
@@ -762,16 +895,16 @@ export default function App() {
               className={`rb-pill ${rbStatus === null ? "is-unknown" : rbStatus.is_running ? "is-open" : "is-closed"}`}
               title={
                 rbStatus?.is_running
-                  ? `Processos ativos: ${rbStatus.processes.join(", ")} (verificação automática)`
-                  : "Nenhum processo rekordbox.exe ou rekordboxAgent.exe detetado (verificação automática)"
+                  ? t.footer.rbOpenTooltip(rbStatus.processes.join(", "))
+                  : t.footer.rbClosedTooltip
               }
             >
               <span className="rb-dot" aria-hidden="true" />
               {rbStatus === null
-                ? "A verificar RB…"
+                ? t.footer.rbChecking
                 : rbStatus.is_running
-                  ? `Rekordbox aberto (${rbStatus.processes.join(", ")})`
-                  : "Rekordbox fechado"}
+                  ? t.footer.rbOpen(rbStatus.processes.join(", "))
+                  : t.footer.rbClosed}
             </span>
             <button
               type="button"
@@ -780,19 +913,20 @@ export default function App() {
               onClick={() => void handleOpenApplyModal()}
               title={
                 rbOpen
-                  ? "Fecha o Rekordbox e o rekordboxAgent para ativar a escrita"
+                  ? t.footer.applyBlockedRbOpen
                   : applicableChanges.length === 0
-                    ? "Marca pelo menos uma faixa analisada com key divergente"
-                    : "Aplicar alterações selecionadas em master.db"
+                    ? t.footer.applyBlockedNone
+                    : t.footer.applyTooltip
               }
             >
-              Aplicar alterações ({applicableChanges.length})
+              {t.footer.applyChanges(applicableChanges.length)}
             </button>
           </div>
         </footer>
       </main>
 
       <SettingsDrawer
+        t={t}
         open={settingsOpen}
         prefs={prefs}
         busy={busyOp}
@@ -815,19 +949,17 @@ export default function App() {
             onClick={(e) => e.stopPropagation()}
           >
             <h2 id="large-batch-title" className="modal-title">
-              Confirmar análise de lote grande
+              {t.modals.largeBatchTitle}
             </h2>
             <p className="modal-desc">
-              Estás prestes a analisar <strong>{pendingLargeBatchIds.length.toLocaleString("pt-PT")}</strong> faixas.
-              Dependendo do que já estiver em cache, este processo pode demorar vários minutos.
+              {t.modals.largeBatchDescBeforeCount}
+              <strong>{pendingLargeBatchIds.length.toLocaleString(t.locale)}</strong>
+              {t.modals.largeBatchDescAfterCount}
             </p>
-            <div className="modal-notice">
-              Faixas já analisadas são reutilizadas instantaneamente a partir da cache local e podes cancelar a análise
-              a qualquer momento sem afetar a biblioteca.
-            </div>
+            <div className="modal-notice">{t.modals.largeBatchNotice}</div>
             <div className="modal-footer">
               <button type="button" className="btn" onClick={() => setPendingLargeBatchIds(null)}>
-                Cancelar
+                {t.modals.cancel}
               </button>
               <button
                 type="button"
@@ -838,7 +970,7 @@ export default function App() {
                   void runAnalysisBatch(ids);
                 }}
               >
-                Iniciar análise ({pendingLargeBatchIds.length.toLocaleString("pt-PT")})
+                {t.modals.startAnalysis(pendingLargeBatchIds.length.toLocaleString(t.locale))}
               </button>
             </div>
           </div>
@@ -861,19 +993,23 @@ export default function App() {
             onClick={(e) => e.stopPropagation()}
           >
             <h2 id="apply-modal-title" className="modal-title">
-              Confirmar escrita em master.db
+              {t.modals.applyTitle}
             </h2>
             <p className="modal-desc">
-              Vão ser atualizadas <strong>{applicableChanges.length}</strong> faixa(s) locais em{" "}
-              <code>djmdContent.KeyID</code> (com <code>TrackInfoUpdated + 1</code> e USN sincronizado; nenhum
-              ficheiro de áudio é alterado).
+              {t.modals.applyDescBeforeCount}
+              <strong>{applicableChanges.length}</strong>
+              {t.modals.applyDescMid}
+              <code>djmdContent.KeyID</code>
+              {t.modals.applyDescAfterCode}
             </p>
             <div className="modal-notice">
-              Antes de escrever, o Keybox cria automaticamente um backup atómico verificado por SHA-256 e valida{" "}
-              <code>cipher_integrity_check</code> + <code>quick_check</code>. Qualquer falha dispara rollback
-              automático bit-exact.
+              {t.modals.applyNoticeBeforeCode}
+              <code>cipher_integrity_check</code>
+              {t.modals.applyNoticeMid}
+              <code>quick_check</code>
+              {t.modals.applyNoticeAfterCode}
             </div>
-            <div className="modal-preview" aria-label="Resumo das primeiras alterações">
+            <div className="modal-preview" aria-label={t.modals.applyPreviewAriaLabel}>
               {applicableChanges.slice(0, 8).map(({ track, analysis }) => (
                 <div key={track.id} className="modal-preview-row">
                   <span className="cell-trunc">{track.title || track.id}</span>
@@ -896,7 +1032,7 @@ export default function App() {
               ))}
               {applicableChanges.length > 8 && (
                 <div className="modal-preview-more">
-                  … e mais {applicableChanges.length - 8} faixa(s).
+                  {t.modals.applyPreviewMore(applicableChanges.length - 8)}
                 </div>
               )}
             </div>
@@ -907,7 +1043,7 @@ export default function App() {
                 disabled={applying}
                 onClick={() => setConfirmApplyOpen(false)}
               >
-                Cancelar
+                {t.modals.cancel}
               </button>
               <button
                 type="button"
@@ -915,7 +1051,7 @@ export default function App() {
                 disabled={applying}
                 onClick={() => void handleConfirmApply()}
               >
-                {applying ? "A aplicar e verificar…" : `Confirmar e aplicar (${applicableChanges.length})`}
+                {applying ? t.modals.applying : t.modals.confirmAndApply(applicableChanges.length)}
               </button>
             </div>
           </div>
@@ -923,6 +1059,7 @@ export default function App() {
       )}
 
       <BackupsModal
+        t={t}
         open={backupsOpen}
         backups={backups}
         loading={loadingBackups}

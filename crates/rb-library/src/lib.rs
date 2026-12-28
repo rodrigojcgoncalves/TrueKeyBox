@@ -325,7 +325,7 @@ impl TempDbCopy {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("keybox-ro-{}-{ts}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("truekeybox-ro-{}-{ts}", std::process::id()));
         std::fs::create_dir_all(&dir)?;
 
         let file_name = source_db
@@ -692,7 +692,7 @@ mod tests {
 
     #[test]
     fn temp_db_copy_cleans_up_on_drop() {
-        let src_dir = std::env::temp_dir().join(format!("keybox-src-test-{}", std::process::id()));
+        let src_dir = std::env::temp_dir().join(format!("truekeybox-src-test-{}", std::process::id()));
         std::fs::create_dir_all(&src_dir).unwrap();
         let src_db = src_dir.join("master.db");
         let src_wal = src_dir.join("master.db-wal");
@@ -751,7 +751,7 @@ mod tests {
                 .unwrap_or_default()
                 .as_nanos();
             let dir = std::env::temp_dir().join(format!(
-                "keybox-rblib-{label}-{}-{ts}",
+                "truekeybox-rblib-{label}-{}-{ts}",
                 std::process::id()
             ));
             std::fs::create_dir_all(&dir).unwrap();

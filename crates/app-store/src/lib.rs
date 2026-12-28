@@ -461,7 +461,7 @@ mod tests {
 
     #[test]
     fn fingerprint_detects_head_and_tail_changes_on_large_files() {
-        let dir = std::env::temp_dir().join(format!("keybox-fp-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("truekeybox-fp-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("big.bin");
         let mut data = vec![0x11u8; (PARTIAL_HASH_BYTES as usize) * 2 + 4096];

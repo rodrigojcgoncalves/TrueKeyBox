@@ -1,11 +1,11 @@
 [package]
-name = "keybox"
+name = "truekeybox"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
-name = "keybox_lib"
+name = "truekeybox_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

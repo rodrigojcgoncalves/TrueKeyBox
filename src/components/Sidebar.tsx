@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { BrandMark } from "./BrandMark";
+import type { Strings } from "../i18n";
 import type { KeyNotation, LibrarySnapshot, PlaylistNode, RekordboxStatus, ThemeMode } from "../types";
 
 export type ActiveView =
@@ -7,6 +9,7 @@ export type ActiveView =
   | { kind: "playlist"; id: string; name: string };
 
 interface SidebarProps {
+  t: Strings;
   library: LibrarySnapshot | null;
   rbStatus: RekordboxStatus | null;
   loading: boolean;
@@ -110,6 +113,7 @@ function countSubtreeTracks(node: PlaylistNode): number {
 }
 
 export function Sidebar({
+  t,
   library,
   rbStatus,
   loading,
@@ -123,6 +127,7 @@ export function Sidebar({
   onToggleTheme,
 }: SidebarProps) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [playlistsOpen, setPlaylistsOpen] = useState(true);
 
   function toggleFolder(id: string) {
     setExpanded((prev) => {
@@ -162,7 +167,7 @@ export function Sidebar({
           )}
           {node.is_folder ? <FolderIcon /> : <PlaylistIcon />}
           <span className="nav-item-name" title={node.name}>
-            {node.name || "(sem nome)"}
+            {node.name || t.sidebar.unnamedPlaylist}
           </span>
           <span className="nav-count">{count}</span>
         </button>
@@ -172,17 +177,20 @@ export function Sidebar({
   }
 
   return (
-    <aside className="sidebar" aria-label="Biblioteca Rekordbox">
+    <aside className="sidebar" aria-label={t.sidebar.ariaLabel}>
       <div className="sidebar-header">
         <div className="brand-row">
-          <h1 className="brand-title">Keybox</h1>
+          <div className="brand-lockup">
+            <BrandMark size={22} />
+            <h1 className="brand-title">TrueKeyBox</h1>
+          </div>
           <button
             type="button"
             className="btn btn-icon-only btn-subtle"
             onClick={onReload}
             disabled={loading}
-            title="Recarregar biblioteca"
-            aria-label="Recarregar biblioteca"
+            title={t.sidebar.reloadTitle}
+            aria-label={t.sidebar.reloadTitle}
           >
             <RefreshIcon />
           </button>
@@ -191,29 +199,27 @@ export function Sidebar({
         <div className="lib-meta">
           <span>
             {library
-              ? `${library.local_track_count.toLocaleString("pt-PT")} faixas locais`
+              ? t.sidebar.localTracks(library.local_track_count.toLocaleString(t.locale))
               : loading
-                ? "A abrir master.db…"
-                : "Sem biblioteca"}
+                ? t.sidebar.openingDb
+                : t.sidebar.noLibrary}
           </span>
         </div>
 
         {(rbStatus?.is_running || library?.rekordbox_running) && (
-          <div className="lib-notice">
-            Rekordbox aberto — leitura segura sobre cópia temporária; escrita bloqueada.
-          </div>
+          <div className="lib-notice">{t.sidebar.rbOpenNotice}</div>
         )}
       </div>
 
-      <nav className="sidebar-nav" aria-label="Vistas e playlists">
-        <div className="nav-section-label">Coleção</div>
+      <nav className="sidebar-nav" aria-label={t.sidebar.navAriaLabel}>
+        <div className="nav-section-label">{t.sidebar.sectionCollection}</div>
         <button
           type="button"
           className={`nav-item${activeView?.kind === "recent" ? " active" : ""}`}
           onClick={() => onSelectView({ kind: "recent" })}
         >
           <ClockIcon />
-          <span className="nav-item-name">Adicionadas recentemente</span>
+          <span className="nav-item-name">{t.sidebar.recentlyAdded}</span>
           <span className="nav-count">{library ? library.recently_added_ids.length : 0}</span>
         </button>
         <button
@@ -222,24 +228,40 @@ export function Sidebar({
           onClick={() => onSelectView({ kind: "all" })}
         >
           <LibraryIcon />
-          <span className="nav-item-name">Todas as faixas</span>
+          <span className="nav-item-name">{t.sidebar.allTracks}</span>
           <span className="nav-count">{library ? library.local_track_count : 0}</span>
         </button>
 
-        <div className="nav-section-label">Playlists</div>
-        {library && library.playlist_tree.length > 0 ? (
-          library.playlist_tree.map((node) => renderNode(node, 0))
-        ) : (
-          <div style={{ padding: "8px 10px", color: "var(--text-muted)", fontSize: 12 }}>
-            {loading ? "A carregar árvore…" : "Nenhuma playlist normal encontrada."}
+        <button
+          type="button"
+          className="nav-section-toggle"
+          aria-expanded={playlistsOpen}
+          aria-label={t.sidebar.togglePlaylistsLabel(playlistsOpen)}
+          onClick={() => setPlaylistsOpen((prev) => !prev)}
+        >
+          <span className={`tree-chevron${playlistsOpen ? " open" : ""}`}>
+            <ChevronIcon />
+          </span>
+          <span>{t.sidebar.sectionPlaylists}</span>
+        </button>
+
+        <div className={`playlists-collapse${playlistsOpen ? " is-open" : ""}`} aria-hidden={!playlistsOpen}>
+          <div className="playlists-collapse-inner" inert={!playlistsOpen}>
+            {library && library.playlist_tree.length > 0 ? (
+              library.playlist_tree.map((node) => renderNode(node, 0))
+            ) : (
+              <div style={{ padding: "8px 10px", color: "var(--text-muted)", fontSize: 12 }}>
+                {loading ? t.sidebar.loadingTree : t.sidebar.noPlaylists}
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </nav>
 
       <div className="sidebar-footer">
         <button type="button" className="sidebar-settings-btn" onClick={onOpenSettings}>
           <SettingsIcon />
-          <span className="nav-item-name">Definições</span>
+          <span className="sidebar-settings-label">{t.sidebar.settings}</span>
           <span className="sidebar-prefs-hint">
             {notationShortLabel(notation)} · {Math.round(threshold * 100)}%
           </span>
@@ -248,8 +270,8 @@ export function Sidebar({
           type="button"
           className="sidebar-theme-btn"
           onClick={onToggleTheme}
-          title={theme === "dark" ? "Mudar para modo Claro" : "Mudar para modo Escuro"}
-          aria-label={theme === "dark" ? "Mudar para modo Claro" : "Mudar para modo Escuro"}
+          title={theme === "dark" ? t.sidebar.switchToLight : t.sidebar.switchToDark}
+          aria-label={theme === "dark" ? t.sidebar.switchToLight : t.sidebar.switchToDark}
         >
           {theme === "dark" ? <SunIcon /> : <MoonIcon />}
         </button>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { KeyBadge } from "./KeyBadge";
+import type { Strings } from "../i18n";
 import type {
   BackupDetails,
   BackupRecord,
@@ -9,6 +10,7 @@ import type {
 } from "../types";
 
 interface BackupsModalProps {
+  t: Strings;
   open: boolean;
   backups: BackupRecord[];
   loading: boolean;
@@ -36,10 +38,10 @@ function ArrowRightIcon() {
   );
 }
 
-function formatUtcShort(iso: string): string {
+function formatUtcShort(iso: string, locale: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString("pt-PT", {
+  return d.toLocaleString(locale, {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -49,15 +51,16 @@ function formatUtcShort(iso: string): string {
   });
 }
 
-function backupStatusLabel(status: string): string {
-  if (status === "applied") return "Aplicado";
-  if (status === "restored") return "Restaurado";
-  if (status === "rolled_back_auto") return "Rollback automático";
-  if (status === "failed") return "Falhou";
+function backupStatusLabel(status: string, t: Strings): string {
+  if (status === "applied") return t.backups.statusApplied;
+  if (status === "restored") return t.backups.statusRestored;
+  if (status === "rolled_back_auto") return t.backups.statusRolledBackAuto;
+  if (status === "failed") return t.backups.statusFailed;
   return status;
 }
 
 export function BackupsModal({
+  t,
   open,
   backups,
   loading,
@@ -150,43 +153,46 @@ export function BackupsModal({
       >
         <div className="modal-header-row">
           <h2 id="backups-modal-title" className="modal-title">
-            Backups e Rollback
+            {t.backups.title}
           </h2>
           <button
             type="button"
             className="btn btn-icon-only btn-subtle"
             disabled={restoring}
             onClick={onClose}
-            aria-label="Fechar janela de backups"
+            aria-label={t.backups.closeAriaLabel}
           >
             <CloseIcon />
           </button>
         </div>
 
         {rbStatus?.is_running && (
-          <div className="lib-notice">
-            Rekordbox aberto ({rbStatus.processes.join(", ")}) — fecha-o para poderes restaurar um backup.
-          </div>
+          <div className="lib-notice">{t.backups.rbOpenWarning(rbStatus.processes.join(", "))}</div>
         )}
 
         {confirmRestore ? (
           <div className="modal-confirm-box">
             <p className="modal-desc">
-              Confirmas o restauro bit-exact do backup <code>{confirmRestore.backup_id}</code> (
-              {formatUtcShort(confirmRestore.created_at_utc)}, {confirmRestore.track_count} faixa(s))?
+              {t.backups.confirmRestoreLead(
+                confirmRestore.backup_id,
+                formatUtcShort(confirmRestore.created_at_utc, t.locale),
+                confirmRestore.track_count,
+              )}
             </p>
 
             {confirmDetails?.has_subsequent_db_changes && (
               <div className="warn-banner" role="alert">
-                <strong>Alterações posteriores detetadas na master.db:</strong> restaurar este backup repõe o ficheiro{" "}
-                <code>master.db</code> inteiro e substitui edições feitas depois no Rekordbox (novos cues, playlists ou
-                faixas importadas). A versão atual é movida para quarentena antes do restauro.
+                <strong>{t.backups.subsequentWarningTitle}</strong>
+                {t.backups.subsequentWarningBodyBeforeCode}
+                <code>master.db</code>
+                {t.backups.subsequentWarningBodyAfterCode}
               </div>
             )}
 
             <p className="modal-desc">
-              A <code>master.db</code> atual será preservada em quarentena antes de repor o backup e validar SHA-256 e
-              integridade SQLCipher.
+              {t.backups.quarantineNoteBeforeCode}
+              <code>master.db</code>
+              {t.backups.quarantineNoteAfterCode}
             </p>
 
             <div className="modal-footer">
@@ -196,7 +202,7 @@ export function BackupsModal({
                 disabled={restoring}
                 onClick={() => setConfirmRestore(null)}
               >
-                Voltar
+                {t.backups.back}
               </button>
               <button
                 type="button"
@@ -204,14 +210,14 @@ export function BackupsModal({
                 disabled={restoring || rbOpen}
                 onClick={() => void onRestore(confirmRestore)}
               >
-                {restoring ? "A restaurar…" : "Confirmar restauro"}
+                {restoring ? t.backups.restoring : t.backups.confirmRestore}
               </button>
             </div>
           </div>
         ) : loading ? (
-          <p className="modal-desc">A carregar histórico de backups…</p>
+          <p className="modal-desc">{t.backups.loadingHistory}</p>
         ) : backups.length === 0 ? (
-          <p className="modal-desc">Ainda não existem backups registados.</p>
+          <p className="modal-desc">{t.backups.emptyHistory}</p>
         ) : (
           <div className="backup-list">
             {backups.map((bk) => {
@@ -231,13 +237,13 @@ export function BackupsModal({
                   <div className="backup-row">
                     <div className="backup-row-info">
                       <div className="backup-row-head">
-                        <strong>{formatUtcShort(bk.created_at_utc)}</strong>
+                        <strong>{formatUtcShort(bk.created_at_utc, t.locale)}</strong>
                         <span className={`backup-status-label${statusClass}`}>
-                          {backupStatusLabel(bk.status)}
+                          {backupStatusLabel(bk.status, t)}
                         </span>
                       </div>
                       <div className="backup-row-meta">
-                        {bk.track_count} faixa(s) · <code>{bk.backup_id}</code> · SHA-256{" "}
+                        {t.backups.tracksLabel(bk.track_count)} · <code>{bk.backup_id}</code> · SHA-256{" "}
                         <code>{bk.backup_sha256.slice(0, 12)}</code>
                       </div>
                     </div>
@@ -248,7 +254,7 @@ export function BackupsModal({
                         aria-expanded={isExpanded}
                         onClick={() => void handleToggleDetails(bk.backup_id)}
                       >
-                        {isExpanded ? "Ocultar detalhes" : "Ver detalhes"}
+                        {isExpanded ? t.backups.hideDetails : t.backups.viewDetails}
                       </button>
                       <button
                         type="button"
@@ -256,7 +262,7 @@ export function BackupsModal({
                         disabled={rbOpen || restoring}
                         onClick={() => void handleRequestRestore(bk)}
                       >
-                        Restaurar
+                        {t.backups.restore}
                       </button>
                     </div>
                   </div>
@@ -264,33 +270,36 @@ export function BackupsModal({
                   {isExpanded && (
                     <div className="backup-details">
                       {isLoadingDetail ? (
-                        <div className="backup-details-empty">A carregar detalhes do manifesto…</div>
+                        <div className="backup-details-empty">{t.backups.loadingManifest}</div>
                       ) : detailErr ? (
-                        <div className="status-msg-err">Erro ao ler detalhes: {detailErr}</div>
+                        <div className="status-msg-err">{t.backups.detailsError(detailErr)}</div>
                       ) : details ? (
                         <>
                           {details.has_subsequent_db_changes && (
                             <div className="warn-banner" role="alert">
-                              <strong>Alterações posteriores na master.db:</strong> restaurar repõe o ficheiro{" "}
-                              <code>master.db</code> inteiro e substitui edições feitas depois no Rekordbox (a versão
-                              atual fica guardada em quarentena).
+                              <strong>{t.backups.subsequentInlineTitle}</strong>
+                              {t.backups.subsequentInlineBodyBeforeCode}
+                              <code>master.db</code>
+                              {t.backups.subsequentInlineBodyAfterCode}
                             </div>
                           )}
                           {details.changes.length === 0 ? (
-                            <div className="backup-details-empty">Sem alterações de faixas registadas neste manifesto.</div>
+                            <div className="backup-details-empty">{t.backups.noChangesInManifest}</div>
                           ) : (
                             <>
                               <div className="backup-details-caption">
-                                Reversão prevista ao restaurar ({details.changes.length} faixa(s)):
+                                {t.backups.revertCaption(details.changes.length)}
                               </div>
                               <div className="backup-changes-list">
                                 {details.changes.map((ch) => {
                                   const oldFallback =
-                                    ch.old_key_id === "" || ch.old_key_id === "0" ? "—" : "(anterior)";
+                                    ch.old_key_id === "" || ch.old_key_id === "0"
+                                      ? "—"
+                                      : t.backups.previousKeyFallback;
                                   return (
                                     <div key={ch.content_id} className="modal-preview-row">
                                       <span className="cell-trunc" title={ch.title || ch.content_id}>
-                                        {ch.title || `Faixa #${ch.content_id}`}
+                                        {ch.title || t.backups.trackFallback(ch.content_id)}
                                       </span>
                                       <span className="modal-preview-keys">
                                         <KeyBadge
@@ -326,7 +335,7 @@ export function BackupsModal({
         {!confirmRestore && (
           <div className="modal-footer">
             <button type="button" className="btn" disabled={restoring} onClick={onClose}>
-              Fechar
+              {t.backups.close}
             </button>
           </div>
         )}

@@ -1,3 +1,5 @@
+import type { Language } from "./i18n";
+
 export type Mode = "Major" | "Minor";
 
 export interface CanonicalKey {
@@ -8,6 +10,24 @@ export interface CanonicalKey {
 export type KeyNotation = "camelot" | "classic" | "openkey";
 export type QuickFilter = "all" | "divergent" | "high" | "low";
 export type ThemeMode = "light" | "dark";
+
+export type SortKey =
+  | "title"
+  | "artist"
+  | "fmt"
+  | "bpm"
+  | "currentKey"
+  | "newKey"
+  | "confidence"
+  | "comment"
+  | "status";
+
+export type SortDirection = "asc" | "desc";
+
+export interface SortState {
+  key: SortKey;
+  direction: SortDirection;
+}
 
 export interface TrackSummary {
   id: string;
@@ -158,6 +178,7 @@ export interface VisibleColumns {
 }
 
 export interface UserPrefs {
+  language: Language;
   theme: ThemeMode;
   notation: KeyNotation;
   threshold: number;
@@ -212,6 +233,24 @@ export function getCamelotPosition(key: CanonicalKey | null): { num: number; let
   return { num, letter };
 }
 
+/** Indice numerico musical para ordenacao correta conforme a notacao ativa (1A..12B, 1d..12m, C..Bm). */
+export function getKeySortRank(key: CanonicalKey | null, notation: KeyNotation): number | null {
+  if (!key) return null;
+  if (notation === "camelot") {
+    const pos = getCamelotPosition(key);
+    if (!pos) return null;
+    return pos.num * 2 + (pos.letter === "A" ? 0 : 1);
+  }
+  if (notation === "openkey") {
+    const ok = formatCanonicalKey(key, "openkey");
+    const num = parseInt(ok.slice(0, -1), 10);
+    if (Number.isNaN(num)) return null;
+    const isMinor = ok.endsWith("m");
+    return num * 2 + (isMinor ? 1 : 0);
+  }
+  return key.tonic * 2 + (key.mode === "Major" ? 0 : 1);
+}
+
 export function keysEqual(a: CanonicalKey | null, b: CanonicalKey | null): boolean {
   if (!a || !b) return false;
   return a.tonic === b.tonic && a.mode === b.mode;
@@ -263,8 +302,13 @@ export function applyTheme(theme: ThemeMode): void {
   document.documentElement.setAttribute("data-theme", theme);
 }
 
-const PREFS_STORAGE_KEY_V1 = "keybox:prefs:v1";
-const PREFS_STORAGE_KEY = "keybox:prefs:v2";
+export function applyLanguage(language: Language): void {
+  document.documentElement.lang = language;
+}
+
+const PREFS_STORAGE_KEY_LEGACY_V1 = "keybox:prefs:v1";
+const PREFS_STORAGE_KEY_LEGACY_V2 = "keybox:prefs:v2";
+const PREFS_STORAGE_KEY = "truekeybox:prefs:v2";
 
 const DEFAULT_COLUMNS: VisibleColumns = {
   artist: true,
@@ -284,9 +328,14 @@ export function loadUserPrefs(): UserPrefs {
   };
 
   try {
-    const v2 = parseBase(window.localStorage.getItem(PREFS_STORAGE_KEY));
-    // Se ainda nao existir v2, herda tema/notacao/limiar de v1 mas aplica os novos padroes de colunas
-    const source = v2 ?? parseBase(window.localStorage.getItem(PREFS_STORAGE_KEY_V1));
+    const current = parseBase(window.localStorage.getItem(PREFS_STORAGE_KEY));
+    const legacyV2 = parseBase(window.localStorage.getItem(PREFS_STORAGE_KEY_LEGACY_V2));
+    const legacyV1 = parseBase(window.localStorage.getItem(PREFS_STORAGE_KEY_LEGACY_V1));
+    // Fallback na 1.a abertura apos rebrand: preserva tema, notacao, limiar e colunas; idioma padrao 'en'
+    const v2Source = current ?? legacyV2;
+    const source = v2Source ?? legacyV1;
+    const language: Language =
+      current?.language === "pt" || current?.language === "en" ? current.language : "en";
     const theme: ThemeMode =
       source?.theme === "light" || source?.theme === "dark" ? source.theme : defaultTheme;
     const notation: KeyNotation =
@@ -297,8 +346,9 @@ export function loadUserPrefs(): UserPrefs {
       typeof source?.threshold === "number" && Number.isFinite(source.threshold)
         ? Math.min(0.95, Math.max(0.4, Math.round(source.threshold * 20) / 20))
         : 0.65;
-    const cols = v2?.columns;
+    const cols = v2Source?.columns;
     const prefs: UserPrefs = {
+      language,
       theme,
       notation,
       threshold,
@@ -309,21 +359,25 @@ export function loadUserPrefs(): UserPrefs {
       },
     };
     applyTheme(prefs.theme);
+    applyLanguage(prefs.language);
     return prefs;
   } catch {
     const fallback: UserPrefs = {
+      language: "en",
       theme: defaultTheme,
       notation: "camelot",
       threshold: 0.65,
       columns: { ...DEFAULT_COLUMNS },
     };
     applyTheme(fallback.theme);
+    applyLanguage(fallback.language);
     return fallback;
   }
 }
 
 export function saveUserPrefs(prefs: UserPrefs): void {
   applyTheme(prefs.theme);
+  applyLanguage(prefs.language);
   try {
     window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
   } catch {

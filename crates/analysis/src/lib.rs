@@ -306,7 +306,7 @@ pub fn resample_to_target(mono: &[f32], src_sr: u32) -> Result<Vec<f32>, Analysi
 fn get_ort_env() -> Result<Environment, AnalysisError> {
     let res = ORT_ENV.get_or_init(|| {
         ort::init()
-            .with_name("keybox")
+            .with_name("truekeybox")
             .build()
             .map_err(|e| e.to_string())
     });
@@ -533,7 +533,7 @@ mod tests {
 
     #[test]
     fn decode_returns_structured_error_on_corrupt_file_without_panic() {
-        let p = std::env::temp_dir().join(format!("keybox-corrupt-{}.wav", std::process::id()));
+        let p = std::env::temp_dir().join(format!("truekeybox-corrupt-{}.wav", std::process::id()));
         std::fs::write(&p, b"not a valid audio file at all").unwrap();
         let res = decode_to_mono_f32(&p);
         let _ = std::fs::remove_file(&p);

@@ -8,8 +8,7 @@ master.backup*
 *.db-wal
 *.db-shm
 *.db-journal
-*.sqlite
-*.sqlite3
+*.sqlite*
 *.sqlcipher
 exportLibrary.db
 *.pdb
@@ -45,6 +44,9 @@ etapa0/out/
 # ============================================================
 *.key
 *.pem
+*.p12
+*.pfx
+*.secret
 *key*.txt
 *sqlcipher*
 .env

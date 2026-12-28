@@ -710,5 +710,5 @@ pub fn run() {
             restore_backup
         ])
         .run(tauri::generate_context!())
-        .expect("erro ao arrancar aplicacao Keybox");
+        .expect("erro ao arrancar aplicacao TrueKeyBox");
 }

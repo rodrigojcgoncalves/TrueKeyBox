@@ -636,7 +636,7 @@ mod tests {
     impl TempDir {
         fn new(prefix: &str) -> Self {
             let dir = std::env::temp_dir().join(format!(
-                "keybox-safety-{prefix}-{}-{}",
+                "truekeybox-safety-{prefix}-{}-{}",
                 std::process::id(),
                 next_backup_id()
             ));
@@ -669,7 +669,7 @@ mod tests {
         assert!(is_blocking_rekordbox_process("Rekordbox.EXE"));
         assert!(is_blocking_rekordbox_process("rekordboxAgent.exe"));
         assert!(is_blocking_rekordbox_process("REKORDBOXAGENT"));
-        assert!(!is_blocking_rekordbox_process("keybox.exe"));
+        assert!(!is_blocking_rekordbox_process("truekeybox.exe"));
         assert!(!is_blocking_rekordbox_process("explorer.exe"));
     }
 
@@ -684,7 +684,7 @@ mod tests {
             validate_isolated_dir(Path::new(r"C:\tmp\sim-rb\sub"), fake_db),
             Err(SafetyError::InvalidDirectory(_))
         ));
-        assert!(validate_isolated_dir(Path::new(r"C:\tmp\keybox-backups"), fake_db).is_ok());
+        assert!(validate_isolated_dir(Path::new(r"C:\tmp\truekeybox-backups"), fake_db).is_ok());
     }
 
     #[test]
