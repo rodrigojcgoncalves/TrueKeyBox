@@ -5,6 +5,15 @@ All notable changes to **TrueKeyBox** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-28
+
+### Added
+- **In-App Bug Reporting & GitHub Issue Template:** Added `.github/ISSUE_TEMPLATE/bug_report.yml` with structured fields and a privacy check reminding users never to attach `master.db` or personal data, paired with a new **About & Support** section in Settings (`General` / `Geral`) showing `v0.1.1` and a `Report a bug` / `Reportar erro` button.
+- **Safe External GitHub Link Opener (`src-tauri`):** Added a lightweight Rust command `open_github_url` that strictly validates URLs against the `https://github.com/rodrigojcgoncalves/TrueKeyBox/` prefix before opening them in the system's default browser without invoking a shell.
+- **Silent Update Check (`src/updates.ts`):** Added a startup check against GitHub Releases (`releases/latest`) with a short timeout, session-scoped memory cache, silent failure handling when offline or rate-limited, and real semantic version (`major.minor.patch`) comparison. When a newer release exists, a discrete indicator appears in the sidebar footer and an update banner with a release link appears in Settings (`General` / `Geral`).
+- **"Unanalyzed" Quick Filter:** Added `Unanalyzed` (`Por analisar`) to the toolbar segmented filter to isolate tracks in the active view/playlist without a completed or cached analysis, with refined toolbar spacing for ~980px windows in both EN and PT.
+- **Basic Keyboard Shortcuts:** `Ctrl+F` / `Cmd+F` prevents native WebView find and focuses/selects the toolbar search input; `Esc` closes the topmost open modal or Settings drawer, or clears the focused search field when no dialog is open.
+
 ## [0.1.0] - 2026-12-28
 
 ### Added

@@ -2,8 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { KeyBadge } from "./KeyBadge";
 import type { Language, Strings } from "../i18n";
 import type { KeyNotation, ThemeMode, UserPrefs, VisibleColumns } from "../types";
+import { APP_VERSION, type UpdateCheckResult } from "../updates";
 
-type SettingsTabId = "general" | "view";
+export type SettingsTabId = "general" | "view";
 
 interface SettingsTabDef {
   id: SettingsTabId;
@@ -14,11 +15,16 @@ interface SettingsTabDef {
 interface SettingsDrawerProps {
   t: Strings;
   open: boolean;
+  activeTab: SettingsTabId;
   prefs: UserPrefs;
   busy: boolean;
+  updateInfo: UpdateCheckResult | null;
+  onChangeTab: (tab: SettingsTabId) => void;
   onChangePrefs: (next: UserPrefs) => void;
   onClose: () => void;
   onOpenBackups: () => void;
+  onReportBug: () => void;
+  onOpenReleasePage: () => void;
 }
 
 function CloseIcon() {
@@ -144,6 +150,37 @@ function CommentIcon() {
   );
 }
 
+function InfoIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 16v-4" />
+      <path d="M12 8h.01" />
+    </svg>
+  );
+}
+
+function BugIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M8 7a4 4 0 0 1 8 0" />
+      <rect x="7" y="7" width="10" height="12" rx="5" />
+      <path d="M12 7v12" />
+      <path d="M7 11H4M20 11h-3M7 15H4M20 15h-3M8 8L5 5M16 8l3-3" />
+    </svg>
+  );
+}
+
+function ExternalLinkIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 4h6v6" />
+      <path d="M10 14L20 4" />
+      <path d="M19 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" />
+    </svg>
+  );
+}
+
 const SAMPLE_KEY = { tonic: 9, mode: "Minor" as const }; // 8A / Am / 1m
 
 interface ToggleSwitchProps {
@@ -180,13 +217,17 @@ function ToggleSwitch({ icon, label, checked, onChange }: ToggleSwitchProps) {
 export function SettingsDrawer({
   t,
   open,
+  activeTab,
   prefs,
   busy,
+  updateInfo,
+  onChangeTab,
   onChangePrefs,
   onClose,
   onOpenBackups,
+  onReportBug,
+  onOpenReleasePage,
 }: SettingsDrawerProps) {
-  const [activeTab, setActiveTab] = useState<SettingsTabId>("general");
   const tabRefs = useRef<Partial<Record<SettingsTabId, HTMLButtonElement | null>>>({});
   const [indicator, setIndicator] = useState<{ left: number; width: number; ready: boolean }>({
     left: 0,
@@ -359,6 +400,48 @@ export function SettingsDrawer({
               {t.settings.openBackups}
             </button>
           </section>
+
+          <section className="settings-section">
+            <div className="settings-row-head">
+              <div className="settings-heading-row">
+                <span className="settings-heading-icon">
+                  <InfoIcon />
+                </span>
+                <h3 className="settings-heading">{t.settings.aboutHeading}</h3>
+              </div>
+              <span
+                className="settings-version-pill"
+                aria-label={t.settings.versionAriaLabel(APP_VERSION)}
+              >
+                v{APP_VERSION}
+              </span>
+            </div>
+            <p className="settings-hint">{t.settings.aboutHint}</p>
+
+            {updateInfo?.hasUpdate && (
+              <div className="update-banner" role="status">
+                <div className="update-banner-copy">
+                  <strong>{t.settings.updateAvailableTitle(updateInfo.latestVersion)}</strong>
+                  <span>{t.settings.updateAvailableHint}</span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-compact"
+                  onClick={onOpenReleasePage}
+                >
+                  <ExternalLinkIcon />
+                  {t.settings.openRelease}
+                </button>
+              </div>
+            )}
+
+            <div>
+              <button type="button" className="btn" onClick={onReportBug}>
+                <BugIcon />
+                {t.settings.reportBug}
+              </button>
+            </div>
+          </section>
         </>
       );
     }
@@ -464,7 +547,7 @@ export function SettingsDrawer({
                 aria-selected={isActive}
                 aria-controls={`panel-settings-${tab.id}`}
                 className={`drawer-tab${isActive ? " active" : ""}`}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => onChangeTab(tab.id)}
               >
                 {tab.icon}
                 {tab.label}

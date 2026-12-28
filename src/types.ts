@@ -8,7 +8,7 @@ export interface CanonicalKey {
 }
 
 export type KeyNotation = "camelot" | "classic" | "openkey";
-export type QuickFilter = "all" | "divergent" | "high" | "low";
+export type QuickFilter = "all" | "unanalyzed" | "divergent" | "high" | "low";
 export type ThemeMode = "light" | "dark";
 
 export type SortKey =

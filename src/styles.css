@@ -21,6 +21,7 @@
   --accent: #0071e3;
   --accent-hover: #0a84ff;
   --accent-ink: #4da6ff;
+  --accent-border: rgba(77, 166, 255, 0.3);
   --accent-text: #ffffff;
   --ok: #30d158;
   --ok-bg: rgba(48, 209, 88, 0.12);
@@ -66,6 +67,7 @@
   --accent: #0071e3;
   --accent-hover: #0066cc;
   --accent-ink: #0066cc;
+  --accent-border: rgba(0, 113, 227, 0.24);
   --accent-text: #ffffff;
   --ok: #15803d;
   --ok-bg: rgba(21, 128, 61, 0.09);
@@ -336,9 +338,50 @@ body,
   padding: 8px;
   border-top: 1px solid var(--border);
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sidebar-footer-row {
+  display: flex;
   align-items: center;
   gap: 4px;
+}
+
+.sidebar-update-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-selected);
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.sidebar-update-btn:hover {
+  border-color: var(--accent);
+}
+
+.sidebar-update-btn svg {
   flex-shrink: 0;
+}
+
+.sidebar-update-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .sidebar-settings-btn {
@@ -417,21 +460,22 @@ body,
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
+  gap: 8px;
+  padding: 12px 14px;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border);
 }
 
 .search-box {
   position: relative;
-  flex: 1 1 200px;
-  max-width: 300px;
+  flex: 1 1 130px;
+  min-width: 120px;
+  max-width: 280px;
 }
 
 .search-icon {
   position: absolute;
-  left: 12px;
+  left: 11px;
   top: 50%;
   transform: translateY(-50%);
   color: var(--text-muted);
@@ -441,12 +485,13 @@ body,
 .search-input {
   width: 100%;
   height: 34px;
-  padding: 0 14px 0 34px;
+  padding: 0 11px 0 32px;
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
   background: var(--bg-input);
   color: var(--text-primary);
   font: inherit;
+  font-size: 12.5px;
   transition: border-color 150ms ease, background 150ms ease;
 }
 
@@ -465,6 +510,12 @@ body,
   border-radius: var(--radius-pill);
   padding: 3px;
   gap: 2px;
+}
+
+.toolbar .segmented {
+  flex-shrink: 0;
+  padding: 2px;
+  gap: 1px;
 }
 
 .segmented-full {
@@ -492,8 +543,14 @@ body,
   font: inherit;
   font-size: 12px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.toolbar .seg-btn {
+  padding: 5px 9px;
+  font-size: 11.5px;
 }
 
 .seg-btn:hover {
@@ -512,6 +569,12 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+}
+
+.toolbar-actions .btn {
+  padding: 0 12px;
+  font-size: 12px;
 }
 
 /* Buttons */
@@ -573,6 +636,12 @@ body,
   background: transparent;
   border-color: var(--border);
   color: var(--text-secondary);
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.btn-compact {
   height: 30px;
   padding: 0 12px;
   font-size: 12px;
@@ -1578,6 +1647,46 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
+.settings-version-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  padding: 2px 9px;
+}
+
+.update-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-selected);
+  border: 1px solid var(--accent-border);
+}
+
+.update-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.update-banner-copy strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.update-banner-copy span {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
 .settings-hint {
   margin: 0;
   font-size: 12px;
@@ -1698,6 +1807,22 @@ body,
   }
   to {
     background-position: -200% 0;
+  }
+}
+
+@media (max-width: 1060px) {
+  .toolbar {
+    gap: 6px;
+    padding: 10px 12px;
+  }
+
+  .toolbar .seg-btn {
+    padding: 5px 8px;
+    font-size: 11.5px;
+  }
+
+  .toolbar-actions .btn {
+    padding: 0 10px;
   }
 }
 

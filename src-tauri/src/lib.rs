@@ -132,6 +132,92 @@ fn quarantine_root_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join("quarantine"))
 }
 
+const ALLOWED_GITHUB_URL_PREFIX: &str = "https://github.com/rodrigojcgoncalves/TrueKeyBox/";
+
+fn validate_github_url(url: &str) -> Result<&str, String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with(ALLOWED_GITHUB_URL_PREFIX) {
+        return Err("URL externa nao permitida".into());
+    }
+    if trimmed.len() > 512 {
+        return Err("URL externa demasiado longa".into());
+    }
+    if trimmed.chars().any(|c| {
+        c.is_control()
+            || c.is_whitespace()
+            || matches!(c, '"' | '\'' | '\\' | '<' | '>' | '`')
+    }) {
+        return Err("URL externa contem caracteres invalidos".into());
+    }
+    let path_part = trimmed.split(['?', '#']).next().unwrap_or(trimmed);
+    if path_part.contains("..") {
+        return Err("URL externa contem caminho invalido".into());
+    }
+    Ok(trimmed)
+}
+
+#[cfg(target_os = "windows")]
+fn open_url_in_os(url: &str) -> Result<(), String> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr::{null, null_mut};
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn ShellExecuteW(
+            hwnd: *mut core::ffi::c_void,
+            lp_operation: *const u16,
+            lp_file: *const u16,
+            lp_parameters: *const u16,
+            lp_directory: *const u16,
+            n_show_cmd: i32,
+        ) -> isize;
+    }
+
+    const SW_SHOWNORMAL: i32 = 1;
+    let op_wide: Vec<u16> = OsStr::new("open").encode_wide().chain(Some(0)).collect();
+    let url_wide: Vec<u16> = OsStr::new(url).encode_wide().chain(Some(0)).collect();
+
+    let result = unsafe {
+        ShellExecuteW(
+            null_mut(),
+            op_wide.as_ptr(),
+            url_wide.as_ptr(),
+            null(),
+            null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if result <= 32 {
+        return Err(format!("falha ao abrir URL no browser (codigo {result})"));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn open_url_in_os(url: &str) -> Result<(), String> {
+    std::process::Command::new("open")
+        .arg(url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("falha ao abrir URL no browser: {e}"))
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn open_url_in_os(url: &str) -> Result<(), String> {
+    std::process::Command::new("xdg-open")
+        .arg(url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("falha ao abrir URL no browser: {e}"))
+}
+
+#[tauri::command]
+fn open_github_url(url: String) -> Result<(), String> {
+    let valid = validate_github_url(&url)?;
+    open_url_in_os(valid)
+}
+
 #[tauri::command]
 fn check_rekordbox_status() -> RekordboxStatus {
     safety_check_rb()
@@ -707,8 +793,32 @@ pub fn run() {
             apply_key_changes,
             list_backups,
             get_backup_details,
-            restore_backup
+            restore_backup,
+            open_github_url
         ])
         .run(tauri::generate_context!())
         .expect("erro ao arrancar aplicacao TrueKeyBox");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_github_url;
+
+    #[test]
+    fn allows_repo_issue_and_release_urls() {
+        let issue_url = "https://github.com/rodrigojcgoncalves/TrueKeyBox/issues/new?template=bug_report.yml&app_version=0.1.1&os=Windows";
+        let release_url = "https://github.com/rodrigojcgoncalves/TrueKeyBox/releases/latest";
+        assert_eq!(validate_github_url(issue_url).unwrap(), issue_url);
+        assert_eq!(validate_github_url(release_url).unwrap(), release_url);
+    }
+
+    #[test]
+    fn rejects_untrusted_or_malformed_urls() {
+        assert!(validate_github_url("https://github.com/other/TrueKeyBox/issues").is_err());
+        assert!(validate_github_url("http://github.com/rodrigojcgoncalves/TrueKeyBox/issues").is_err());
+        assert!(validate_github_url("https://github.com/rodrigojcgoncalves/TrueKeyBox/../../other").is_err());
+        assert!(validate_github_url("https://github.com/rodrigojcgoncalves/TrueKeyBox/issues new").is_err());
+        assert!(validate_github_url("https://github.com/rodrigojcgoncalves/TrueKeyBox/issues\"foo").is_err());
+        assert!(validate_github_url("https://github.com/rodrigojcgoncalves/TrueKeyBox/issues\nfoo").is_err());
+    }
 }

@@ -21,6 +21,8 @@ export interface Strings {
     settings: string;
     switchToLight: string;
     switchToDark: string;
+    updateAvailable: (version: string) => string;
+    updateAvailableTooltip: (version: string) => string;
   };
   toolbar: {
     ariaLabel: string;
@@ -28,6 +30,7 @@ export interface Strings {
     searchAriaLabel: string;
     filterGroupAriaLabel: string;
     filterAll: string;
+    filterUnanalyzed: string;
     filterDivergent: string;
     filterHigh: string;
     filterLow: string;
@@ -112,6 +115,7 @@ export interface Strings {
     restoreBlocked: (procs: string) => string;
     restoredOk: (id: string, hashPrefix: string) => string;
     restoreError: (err: string) => string;
+    openUrlError: (err: string) => string;
   };
   settings: {
     title: string;
@@ -132,6 +136,13 @@ export interface Strings {
     safetyHintBeforeCode: string;
     safetyHintAfterCode: string;
     openBackups: string;
+    aboutHeading: string;
+    aboutHint: string;
+    versionAriaLabel: (version: string) => string;
+    updateAvailableTitle: (version: string) => string;
+    updateAvailableHint: string;
+    openRelease: string;
+    reportBug: string;
     appearanceHeading: string;
     appearanceHint: string;
     themeGroupAriaLabel: string;
@@ -220,6 +231,9 @@ export const STRINGS: Record<Language, Strings> = {
       settings: "Settings",
       switchToLight: "Switch to Light mode",
       switchToDark: "Switch to Dark mode",
+      updateAvailable: (version) => `Update available · v${version}`,
+      updateAvailableTooltip: (version) =>
+        `TrueKeyBox v${version} is available. Open Settings to view the release.`,
     },
     toolbar: {
       ariaLabel: "Review and analysis controls",
@@ -227,6 +241,7 @@ export const STRINGS: Record<Language, Strings> = {
       searchAriaLabel: "Search by title or artist",
       filterGroupAriaLabel: "Quick filter",
       filterAll: "All",
+      filterUnanalyzed: "Unanalyzed",
       filterDivergent: "Mismatches",
       filterHigh: "High conf.",
       filterLow: "Low conf.",
@@ -316,6 +331,7 @@ export const STRINGS: Record<Language, Strings> = {
       restoreBlocked: (procs) => `Restore locked: close ${procs} before restoring.`,
       restoredOk: (id, hashPrefix) => `Backup ${id} restored (SHA-256 ${hashPrefix}…).`,
       restoreError: (err) => `Restore failed: ${err}`,
+      openUrlError: (err) => `Could not open browser link: ${err}`,
     },
     settings: {
       title: "Settings",
@@ -338,6 +354,14 @@ export const STRINGS: Record<Language, Strings> = {
       safetyHintAfterCode:
         ", inspect every modified track, and restore any SHA-256 verified backup.",
       openBackups: "Backups / Rollback",
+      aboutHeading: "About & Support",
+      aboutHint:
+        "Check your installed version or open a pre-filled bug report on GitHub without sharing local files.",
+      versionAriaLabel: (version) => `TrueKeyBox version ${version}`,
+      updateAvailableTitle: (version) => `Update available (v${version})`,
+      updateAvailableHint: "A newer release of TrueKeyBox is available on GitHub.",
+      openRelease: "View release",
+      reportBug: "Report a bug",
       appearanceHeading: "Appearance",
       appearanceHint: "Switch instantly between soft Light mode and Dark mode.",
       themeGroupAriaLabel: "Interface theme",
@@ -431,6 +455,9 @@ export const STRINGS: Record<Language, Strings> = {
       settings: "Definições",
       switchToLight: "Mudar para modo Claro",
       switchToDark: "Mudar para modo Escuro",
+      updateAvailable: (version) => `Nova versão · v${version}`,
+      updateAvailableTooltip: (version) =>
+        `O TrueKeyBox v${version} está disponível. Abre as Definições para ver a release.`,
     },
     toolbar: {
       ariaLabel: "Controlos de revisão e análise",
@@ -438,6 +465,7 @@ export const STRINGS: Record<Language, Strings> = {
       searchAriaLabel: "Pesquisar por título ou artista",
       filterGroupAriaLabel: "Filtro rápido",
       filterAll: "Todas",
+      filterUnanalyzed: "Por analisar",
       filterDivergent: "Divergentes",
       filterHigh: "Alta conf.",
       filterLow: "Baixa conf.",
@@ -527,6 +555,7 @@ export const STRINGS: Record<Language, Strings> = {
       restoreBlocked: (procs) => `Restauro bloqueado: fecha ${procs} antes de restaurar.`,
       restoredOk: (id, hashPrefix) => `Backup ${id} restaurado (SHA-256 ${hashPrefix}…).`,
       restoreError: (err) => `Erro ao restaurar: ${err}`,
+      openUrlError: (err) => `Não foi possível abrir o link no browser: ${err}`,
     },
     settings: {
       title: "Definições",
@@ -549,6 +578,14 @@ export const STRINGS: Record<Language, Strings> = {
       safetyHintAfterCode:
         ", inspeciona cada faixa alterada e restaura qualquer backup verificado por SHA-256.",
       openBackups: "Backups / Rollback",
+      aboutHeading: "Sobre e Suporte",
+      aboutHint:
+        "Consulta a versão instalada ou abre um relatório de erro no GitHub sem partilhar ficheiros locais.",
+      versionAriaLabel: (version) => `Versão do TrueKeyBox ${version}`,
+      updateAvailableTitle: (version) => `Atualização disponível (v${version})`,
+      updateAvailableHint: "Está disponível uma versão mais recente do TrueKeyBox no GitHub.",
+      openRelease: "Ver release",
+      reportBug: "Reportar erro",
       appearanceHeading: "Aparência",
       appearanceHint: "Alterna instantaneamente entre o modo Claro suave e o modo Escuro.",
       themeGroupAriaLabel: "Tema da interface",

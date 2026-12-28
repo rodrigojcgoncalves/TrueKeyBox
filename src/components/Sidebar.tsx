@@ -2,6 +2,7 @@ import { useState } from "react";
 import { BrandMark } from "./BrandMark";
 import type { Strings } from "../i18n";
 import type { KeyNotation, LibrarySnapshot, PlaylistNode, RekordboxStatus, ThemeMode } from "../types";
+import type { UpdateCheckResult } from "../updates";
 
 export type ActiveView =
   | { kind: "all" }
@@ -17,9 +18,11 @@ interface SidebarProps {
   theme: ThemeMode;
   notation: KeyNotation;
   threshold: number;
+  updateInfo: UpdateCheckResult | null;
   onSelectView: (view: ActiveView) => void;
   onReload: () => void;
   onOpenSettings: () => void;
+  onOpenUpdateNotice: () => void;
   onToggleTheme: () => void;
 }
 
@@ -101,6 +104,15 @@ function MoonIcon() {
   );
 }
 
+function UpdateIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 16V8M8.5 11.5L12 8l3.5 3.5" />
+    </svg>
+  );
+}
+
 function notationShortLabel(n: KeyNotation): string {
   if (n === "classic") return "Classic";
   if (n === "openkey") return "Open Key";
@@ -121,9 +133,11 @@ export function Sidebar({
   theme,
   notation,
   threshold,
+  updateInfo,
   onSelectView,
   onReload,
   onOpenSettings,
+  onOpenUpdateNotice,
   onToggleTheme,
 }: SidebarProps) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -259,22 +273,37 @@ export function Sidebar({
       </nav>
 
       <div className="sidebar-footer">
-        <button type="button" className="sidebar-settings-btn" onClick={onOpenSettings}>
-          <SettingsIcon />
-          <span className="sidebar-settings-label">{t.sidebar.settings}</span>
-          <span className="sidebar-prefs-hint">
-            {notationShortLabel(notation)} · {Math.round(threshold * 100)}%
-          </span>
-        </button>
-        <button
-          type="button"
-          className="sidebar-theme-btn"
-          onClick={onToggleTheme}
-          title={theme === "dark" ? t.sidebar.switchToLight : t.sidebar.switchToDark}
-          aria-label={theme === "dark" ? t.sidebar.switchToLight : t.sidebar.switchToDark}
-        >
-          {theme === "dark" ? <SunIcon /> : <MoonIcon />}
-        </button>
+        {updateInfo?.hasUpdate && (
+          <button
+            type="button"
+            className="sidebar-update-btn"
+            onClick={onOpenUpdateNotice}
+            title={t.sidebar.updateAvailableTooltip(updateInfo.latestVersion)}
+          >
+            <UpdateIcon />
+            <span className="sidebar-update-text">
+              {t.sidebar.updateAvailable(updateInfo.latestVersion)}
+            </span>
+          </button>
+        )}
+        <div className="sidebar-footer-row">
+          <button type="button" className="sidebar-settings-btn" onClick={onOpenSettings}>
+            <SettingsIcon />
+            <span className="sidebar-settings-label">{t.sidebar.settings}</span>
+            <span className="sidebar-prefs-hint">
+              {notationShortLabel(notation)} · {Math.round(threshold * 100)}%
+            </span>
+          </button>
+          <button
+            type="button"
+            className="sidebar-theme-btn"
+            onClick={onToggleTheme}
+            title={theme === "dark" ? t.sidebar.switchToLight : t.sidebar.switchToDark}
+            aria-label={theme === "dark" ? t.sidebar.switchToLight : t.sidebar.switchToDark}
+          >
+            {theme === "dark" ? <SunIcon /> : <MoonIcon />}
+          </button>
+        </div>
       </div>
     </aside>
   );

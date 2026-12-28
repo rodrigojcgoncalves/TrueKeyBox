@@ -1,0 +1,72 @@
+name: Bug report
+description: Report a bug or unexpected behavior in TrueKeyBox
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **Privacy & Safety Warning:** Never attach your Rekordbox `master.db` file, database backups, audio files, or any personal data (such as local usernames or full private paths) to a public issue.
+
+  - type: input
+    id: app_version
+    attributes:
+      label: TrueKeyBox version
+      description: Which version of TrueKeyBox are you running?
+      placeholder: e.g. 0.1.1
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Windows version
+      description: Please specify your Windows edition and version/build.
+      placeholder: e.g. Windows 11 24H2 (x64)
+    validations:
+      required: true
+
+  - type: input
+    id: rekordbox_version
+    attributes:
+      label: Rekordbox version
+      description: Which version of Rekordbox is installed on your machine?
+      placeholder: e.g. 7.2.18
+    validations:
+      required: false
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Describe the exact steps to reproduce the issue.
+      placeholder: |
+        1. Open TrueKeyBox and select a playlist
+        2. Click Analyze...
+        3. Observe what happens
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead? Include any error text shown in the interface (redact local paths and personal info).
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: privacy_check
+    attributes:
+      label: Privacy check
+      options:
+        - label: I confirm I have NOT attached master.db, database backups, or personal data.
+          required: true

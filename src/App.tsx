@@ -3,11 +3,18 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Sidebar, type ActiveView } from "./components/Sidebar";
 import { ReviewTable } from "./components/ReviewTable";
-import { SettingsDrawer } from "./components/SettingsDrawer";
+import { SettingsDrawer, type SettingsTabId } from "./components/SettingsDrawer";
 import { BackupsModal } from "./components/BackupsModal";
 import { BrandMark } from "./components/BrandMark";
 import { KeyBadge } from "./components/KeyBadge";
 import { STRINGS } from "./i18n";
+import {
+  checkForUpdates,
+  GITHUB_BUG_REPORT_URL,
+  GITHUB_RELEASES_LATEST_URL,
+  openGithubUrl,
+  type UpdateCheckResult,
+} from "./updates";
 import {
   camelotToCanonical,
   extractExt,
@@ -138,8 +145,11 @@ export default function App() {
 
   const [rbStatus, setRbStatus] = useState<RekordboxStatus | null>(null);
   const rbCheckInFlight = useRef(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTabId>("general");
   const [confirmApplyOpen, setConfirmApplyOpen] = useState(false);
   const [applying, setApplying] = useState(false);
   const [backupsOpen, setBackupsOpen] = useState(false);
@@ -224,6 +234,18 @@ export default function App() {
     void loadLibrary();
   }, [loadLibrary]);
 
+  useEffect(() => {
+    let cancelled = false;
+    void checkForUpdates().then((result) => {
+      if (!cancelled && result?.hasUpdate) {
+        setUpdateInfo(result);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Polling leve (4s) + foco/visibilidade; pausa quando a janela esta oculta ou minimizada
   useEffect(() => {
     let timerId: number | null = null;
@@ -268,15 +290,54 @@ export default function App() {
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key !== "Escape" || applying || restoring) return;
-      if (pendingLargeBatchIds) setPendingLargeBatchIds(null);
-      else if (confirmApplyOpen) setConfirmApplyOpen(false);
-      else if (backupsOpen) setBackupsOpen(false);
-      else if (settingsOpen) setSettingsOpen(false);
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        const modalOrDrawerOpen = Boolean(
+          backupsOpen || confirmApplyOpen || pendingLargeBatchIds || settingsOpen,
+        );
+        if (!modalOrDrawerOpen && searchInputRef.current) {
+          searchInputRef.current.focus();
+          searchInputRef.current.select();
+        }
+        return;
+      }
+
+      if (e.key !== "Escape") return;
+
+      if (backupsOpen) {
+        if (!restoring) {
+          e.preventDefault();
+          setBackupsOpen(false);
+          setInitialExpandedBackupId(null);
+        }
+        return;
+      }
+      if (confirmApplyOpen) {
+        if (!applying) {
+          e.preventDefault();
+          setConfirmApplyOpen(false);
+        }
+        return;
+      }
+      if (pendingLargeBatchIds) {
+        e.preventDefault();
+        setPendingLargeBatchIds(null);
+        return;
+      }
+      if (settingsOpen) {
+        e.preventDefault();
+        setSettingsOpen(false);
+        return;
+      }
+
+      if (document.activeElement === searchInputRef.current && search.length > 0) {
+        e.preventDefault();
+        setSearch("");
+      }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [applying, restoring, pendingLargeBatchIds, confirmApplyOpen, backupsOpen, settingsOpen]);
+  }, [applying, restoring, pendingLargeBatchIds, confirmApplyOpen, backupsOpen, settingsOpen, search]);
 
   useEffect(() => {
     let unlistenTrack: (() => void) | undefined;
@@ -328,7 +389,9 @@ export default function App() {
       }
       if (quickFilter === "all") return true;
       const a = analyses[tr.id];
-      if (!a || a.error || !a.key || a.confidence === null) return false;
+      const hasCompletedAnalysis = Boolean(a && !a.error && a.key && a.confidence !== null);
+      if (quickFilter === "unanalyzed") return !hasCompletedAnalysis;
+      if (!hasCompletedAnalysis || !a || !a.key || a.confidence === null) return false;
       if (quickFilter === "divergent") return !keysEqual(tr.key_canonical, a.key);
       if (quickFilter === "high") return a.confidence >= threshold;
       return a.confidence < threshold;
@@ -639,6 +702,14 @@ export default function App() {
     }
   }
 
+  async function handleOpenExternalUrl(url: string) {
+    try {
+      await openGithubUrl(url);
+    } catch (e) {
+      setActionNotice({ kind: "err", text: t.notices.openUrlError(String(e)) });
+    }
+  }
+
   const analyzeTargetCount =
     selectedInViewIds.length > 0 ? selectedInViewIds.length : visibleSupportedIds.length;
   const analyzeButtonLabel =
@@ -662,12 +733,17 @@ export default function App() {
         theme={theme}
         notation={notation}
         threshold={threshold}
+        updateInfo={updateInfo}
         onSelectView={handleSelectView}
         onReload={() => {
           void loadLibrary();
           void refreshRbStatus(true);
         }}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenUpdateNotice={() => {
+          setSettingsTab("general");
+          setSettingsOpen(true);
+        }}
         onToggleTheme={handleToggleTheme}
       />
 
@@ -677,6 +753,7 @@ export default function App() {
             <div className="search-box">
               <SearchIcon />
               <input
+                ref={searchInputRef}
                 type="search"
                 className="search-input"
                 placeholder={t.toolbar.searchPlaceholder}
@@ -690,6 +767,7 @@ export default function App() {
               {(
                 [
                   ["all", t.toolbar.filterAll],
+                  ["unanalyzed", t.toolbar.filterUnanalyzed],
                   ["divergent", t.toolbar.filterDivergent],
                   ["high", t.toolbar.filterHigh],
                   ["low", t.toolbar.filterLow],
@@ -928,11 +1006,18 @@ export default function App() {
       <SettingsDrawer
         t={t}
         open={settingsOpen}
+        activeTab={settingsTab}
         prefs={prefs}
         busy={busyOp}
+        updateInfo={updateInfo}
+        onChangeTab={setSettingsTab}
         onChangePrefs={handleUpdatePrefs}
         onClose={() => setSettingsOpen(false)}
         onOpenBackups={() => void handleOpenBackupsModal(null)}
+        onReportBug={() => void handleOpenExternalUrl(GITHUB_BUG_REPORT_URL)}
+        onOpenReleasePage={() =>
+          void handleOpenExternalUrl(updateInfo?.releaseUrl ?? GITHUB_RELEASES_LATEST_URL)
+        }
       />
 
       {pendingLargeBatchIds && (
