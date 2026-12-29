@@ -48,15 +48,17 @@ Your audio files (`.wav`, `.aif`, `.aiff`, `.mp3`, `.flac`) are opened strictly 
 
 ## Features
 
-Everything below is shipped and verified in **v0.1.0**:
+Everything below is shipped and verified in **v0.2.0**:
 
-- **Local S-KEY Neural Engine (`skey.onnx`):** Pure Rust decoding (`Symphonia`, no FFmpeg required), resampling (`rubato` to 22.05 kHz mono), weighted 30s window aggregation, and parallel CPU inference (`ort` + `rayon`) with cooperative cancellation.
+- **Local S-KEY Neural Engine (`skey.onnx`):** Pure Rust decoding (`Symphonia`, no FFmpeg required), resampling (`rubato` to 22.05 kHz mono), weighted 30s window aggregation, SHA-256 verified ONNX model loading, and parallel CPU inference (`ort` + `rayon`) with cooperative cancellation.
+- **Fast Native Audio Preview (`rodio` + `symphonia`):** Preview tracks directly from the review table starting at ~40% of the track with a compact bottom control bar (play/pause/stop), supporting `.wav`, `.aif`/`.aiff`, `.mp3`, `.flac`, and `.m4a` while releasing file handles immediately before database writes or restores.
+- **One-Click Top-3 Key Promotion:** Click the 2nd or 3rd S-KEY alternative from the New Key popover or Top-3 column to override a track's target key for the session (with a discrete manual indicator and one-click revert to S-KEY #1), reflected consistently across sorting, `Mismatches`, `Select mismatches`, and `Apply changes`.
+- **Error Diagnostics & Reveal in Explorer:** Readable EN/PT error tooltips on failed tracks paired with a one-click button to reveal the file (or nearest existing parent folder) in Windows Explorer using native Windows Shell APIs.
 - **Persistent Local Cache (`app.db`):** Fingerprints tracks by path, size, modification time, and partial SHA-256 (head/tail 1 MiB) so previously analyzed tracks resolve instantaneously across playlists and sessions.
 - **Harmonic Notation & Color Wheel:** Full support for **Camelot** (`1A`–`12B`), **Classic** (`Am`–`C`), and **Open Key** (`1m`–`1d`) with consistent WCAG AA Camelot color badges while preserving Rekordbox's native Alphanumeric/Classic display toggle.
-- **Flexible Analysis Workflow:** Analyze a single track directly from its row icon, analyze explicitly checked tracks, or analyze visible tracks in one click, with an automatic confirmation guard for batches over 200 tracks.
-- **Musical Column Sorting:** 3-state clickable headers (`asc` / `desc` / original playlist order) across Title, Artist, Format, BPM, Current Key, New Key (sorted musically `1A`–`12B` / `1d`–`12m` rather than alphabetically), Confidence, Comments, and Status.
-- **Clean Desktop UX:** Adaptive soft Light and Dark themes, bilingual **English / Português** interface with instant switching, collapsible playlist tree, `"Recently Added"` view (latest 100 local tracks), and customizable table columns persisted locally.
-- **Database Protection & One-Click Rollback:** Real-time detection of `rekordbox.exe` and `rekordboxAgent.exe`, atomic SHA-256 verified backups before every write, per-track reversion preview (`9A -> 1B`), and bit-exact restore with automatic quarantine.
+- **Flexible Analysis & Filtering Workflow:** Filter by `All`, `Unanalyzed`, `Mismatches`, `High conf.`, or `Low conf.`, use `Ctrl+F` / `Esc` shortcuts, analyze a single track, selected tracks, or visible tracks in one click (with a confirmation guard above 200 tracks), and sort musically across all columns.
+- **Clean Desktop UX & Support:** Adaptive soft Light and Dark themes, bilingual **English / Português** interface, collapsible playlist tree, `"Recently Added"` view (latest 100 local tracks), silent GitHub update check, in-app bug reporting, and window close protection during active analysis, write, or restore operations.
+- **Database Protection & One-Click Rollback:** Real-time detection of `rekordbox.exe` and `rekordboxAgent.exe`, `BEGIN IMMEDIATE` transactional writes with pre-write TOCTOU verification, atomic SHA-256 verified backups, per-track reversion preview (`9A -> 1B`), and atomic bit-exact restore with automatic quarantine rollback guard.
 
 ---
 
@@ -85,8 +87,8 @@ flowchart LR
 1. **Live Process Guard:** Lightweight background polling (every 4s while focused, paused when minimized) plus an enforced backend check blocks writes and restores whenever `rekordbox.exe` or `rekordboxAgent.exe` is running. Browsing while Rekordbox is open automatically reads from an isolated temporary copy.
 2. **Windows Exclusive Lock:** Acquires a zero-share OS file handle (`share_mode(0)`) on `master.db` and any existing `-wal`/`-shm`/`-journal` sidecars before snapshotting to guarantee no other process or cloud sync agent holds the database open.
 3. **Pre-Write Integrity & Atomic Backup:** Runs SQLCipher `PRAGMA cipher_integrity_check` (must return 0 errors) and `PRAGMA quick_check` (must return `ok`), copies `master.db` and sidecars into an isolated app-managed backup folder (`%APPDATA%\org.truekeybox.app\backups\`), verifies SHA-256 hashes, writes a `manifest.json` with per-track canonical key changes, and atomically publishes the backup before opening the database for writing.
-4. **Contract-Exact Transactional Write:** Updates strictly `djmdContent.KeyID` (mapping exclusively to existing Camelot entries in `djmdKey`, never creating new rows), increments `TrackInfoUpdated + 1`, updates `rb_local_usn` / `updated_at`, and advances `agentRegistry.localUpdateCount` inside a single SQLite transaction via `rbox::ModelUpdate::update_all`. Streaming tracks (`ServiceID != 0`) are always excluded.
-5. **Post-Write Verification & Automatic Rollback:** Re-verifies `cipher_integrity_check`, `quick_check`, table row counts (`djmdContent`, `djmdKey`, `djmdCue`, `djmdSongPlaylist`), `localUpdateCount`, and every modified track's `KeyID`. Any error mid-batch or post-write automatically quarantines the altered file and restores the pre-write backup bit-exact.
+4. **Contract-Exact Transactional Write:** Re-checks Rekordbox processes and `master.db` SHA-256 right before opening `ReadWrite`, then runs a single `BEGIN IMMEDIATE` SQLite transaction that re-reads each target row, revalidates the optimistic `KeyID` guard, updates strictly `djmdContent.KeyID` (mapping exclusively to existing Camelot entries in `djmdKey`, never creating new rows), increments `TrackInfoUpdated + 1`, updates `rb_local_usn` / `updated_at`, and advances `agentRegistry.localUpdateCount`. Streaming tracks (`ServiceID != 0`) are always excluded.
+5. **Post-Write Verification & Automatic Rollback:** Re-verifies `cipher_integrity_check`, `quick_check`, table row counts (`djmdContent`, `djmdKey`, `djmdCue`, `djmdSongPlaylist`), `localUpdateCount`, and every modified track's `KeyID`. Any error mid-batch or post-write automatically quarantines the altered file and restores the pre-write backup bit-exact using staged temporary files and an automatic rollback guard.
 6. **Subsequent-Change Detection on Manual Restore:** Before manual rollback, TrueKeyBox compares the current `master.db` SHA-256 against `post_write_sha256` and checks for newer backups, warning explicitly if restoring will overwrite later Rekordbox edits while preserving the current database in `%APPDATA%\org.truekeybox.app\quarantine\`.
 
 ---
@@ -95,7 +97,7 @@ flowchart LR
 
 ### For DJs (Windows x64)
 
-1. Download the latest Windows installer (`TrueKeyBox_0.1.0_x64-setup.exe`) from the [GitHub Releases](https://github.com/rodrigojcgoncalves/TrueKeyBox/releases/latest) page.
+1. Download the latest Windows installer (`TrueKeyBox_0.2.0_x64-setup.exe`) from the [GitHub Releases](https://github.com/rodrigojcgoncalves/TrueKeyBox/releases/latest) page.
 2. Run the installer (WebView2 is included in Windows 10/11; the S-KEY ONNX model is bundled automatically).
 3. Launch **TrueKeyBox** — your local Rekordbox library is detected automatically via Rekordbox's `options.json`.
 
@@ -139,7 +141,7 @@ npm run tauri build
 | Backend Core | **Rust** (`key-core`, `safety`, `rb-library`, `analysis`, `app-store`) | Audio decoding, key inference, SQLCipher safety pipeline |
 | Frontend UI | **React 19 + TypeScript + Vite** | Virtualized review table, Light/Dark themes, EN/PT i18n |
 | Rekordbox DB | **SQLCipher / `rbox` 0.3.2** | Read-only library discovery and contract-exact transactional writes |
-| Audio & ML | **Symphonia + rubato + `ort` + S-KEY ONNX** | Pure-Rust audio decoding, 22.05 kHz resampling, local 24-key neural model |
+| Audio & ML | **Symphonia + rubato + `rodio` + `ort` + S-KEY ONNX** | Pure-Rust audio decoding, 22.05 kHz resampling, native 40% audio preview, local 24-key neural model |
 
 ---
 
@@ -148,7 +150,8 @@ npm run tauri build
 | Status | Version | Scope |
 | --- | --- | --- |
 | **Shipped** | `v0.1.0` | Local S-KEY ONNX engine, persistent cache (`app.db`), Camelot/Classic/Open Key, single & batch analysis, musical column sorting, Light/Dark themes, EN/PT i18n, atomic SHA-256 backups, per-track reversion preview, bit-exact rollback & quarantine, Windows x64 NSIS installer |
-| **Planned** | `v0.2+` | Album cover art display, interactive Camelot wheel filter, macOS support, waveform/cue inspection tools, optional custom tag sync workflows |
+| **Shipped** | `v0.2.0` | Native Rust 40% audio preview (`rodio`), one-click Top-3 key promotion & revert, per-track error diagnostics & reveal in Windows Explorer, window close protection, `Unanalyzed` filter, `Ctrl+F`/`Esc` shortcuts, silent GitHub update check, in-app bug reporting, and full security/TOCTOU/CSP/ONNX integrity hardening |
+| **Planned** | `v0.3+` | Album cover art display, interactive Camelot wheel filter, macOS support, waveform/cue inspection tools, optional custom tag sync workflows |
 
 ---
 

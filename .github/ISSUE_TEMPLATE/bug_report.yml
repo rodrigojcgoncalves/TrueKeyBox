@@ -13,7 +13,7 @@ body:
     attributes:
       label: TrueKeyBox version
       description: Which version of TrueKeyBox are you running?
-      placeholder: e.g. 0.1.1
+      placeholder: e.g. 0.2.0
     validations:
       required: true
 

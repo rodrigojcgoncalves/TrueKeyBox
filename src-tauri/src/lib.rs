@@ -1387,7 +1387,7 @@ mod tests {
 
     #[test]
     fn allows_repo_issue_and_release_urls() {
-        let issue_url = "https://github.com/rodrigojcgoncalves/TrueKeyBox/issues/new?template=bug_report.yml&app_version=0.1.1&os=Windows";
+        let issue_url = "https://github.com/rodrigojcgoncalves/TrueKeyBox/issues/new?template=bug_report.yml&app_version=0.2.0&os=Windows";
         let release_url = "https://github.com/rodrigojcgoncalves/TrueKeyBox/releases/latest";
         assert_eq!(validate_github_url(issue_url).unwrap(), issue_url);
         assert_eq!(validate_github_url(release_url).unwrap(), release_url);

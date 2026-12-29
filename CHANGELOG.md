@@ -5,14 +5,24 @@ All notable changes to **TrueKeyBox** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.1] - 2026-12-28
+## [0.2.0] - 2026-12-29
 
 ### Added
-- **In-App Bug Reporting & GitHub Issue Template:** Added `.github/ISSUE_TEMPLATE/bug_report.yml` with structured fields and a privacy check reminding users never to attach `master.db` or personal data, paired with a new **About & Support** section in Settings (`General` / `Geral`) showing `v0.1.1` and a `Report a bug` / `Reportar erro` button.
-- **Safe External GitHub Link Opener (`src-tauri`):** Added a lightweight Rust command `open_github_url` that strictly validates URLs against the `https://github.com/rodrigojcgoncalves/TrueKeyBox/` prefix before opening them in the system's default browser without invoking a shell.
-- **Silent Update Check (`src/updates.ts`):** Added a startup check against GitHub Releases (`releases/latest`) with a short timeout, session-scoped memory cache, silent failure handling when offline or rate-limited, and real semantic version (`major.minor.patch`) comparison. When a newer release exists, a discrete indicator appears in the sidebar footer and an update banner with a release link appears in Settings (`General` / `Geral`).
-- **"Unanalyzed" Quick Filter:** Added `Unanalyzed` (`Por analisar`) to the toolbar segmented filter to isolate tracks in the active view/playlist without a completed or cached analysis, with refined toolbar spacing for ~980px windows in both EN and PT.
-- **Basic Keyboard Shortcuts:** `Ctrl+F` / `Cmd+F` prevents native WebView find and focuses/selects the toolbar search input; `Esc` closes the topmost open modal or Settings drawer, or clears the focused search field when no dialog is open.
+- **Native Rust Audio Preview (`rodio` + `symphonia`):** Dedicated non-blocking audio thread playing local `.wav`, `.aif`/`.aiff`, `.mp3`, `.flac`, and `.m4a` tracks directly from ~40% of track duration (falling back cleanly to `0s` when duration or seek is unavailable), with per-row play/pause buttons, a compact bottom playback bar, automatic stop on view switch or reload, and immediate Windows file handle release before writes, restores, or window close.
+- **One-Click Top-3 Key Promotion:** Click any 2nd or 3rd S-KEY suggestion (from the New Key popover or the Top-3 column) to promote it as a session-scoped manual override without modifying `app.db`, complete with a discrete manual indicator, one-click revert to S-KEY #1, and full integration across notations, sorting, `Mismatches`, `Select mismatches`, and `apply_key_changes`.
+- **Per-Track Error Diagnostics & Open in Windows Explorer:** Readable EN/PT error tooltips on failed rows paired with a native Windows Shell reveal action (`CoInitializeEx` + `ILCreateFromPathW` + `SHOpenFolderAndSelectItems` / `ShellExecuteW`, resolving exclusively by `track_id`) that selects the file or opens the nearest existing parent folder when the file is missing.
+- **Window Close Protection:** Intercepts `WindowEvent::CloseRequested` in Rust to block closing during active `master.db` writes or restores (with a high-visibility warning) and prompt for confirmation before cancelling an in-progress analysis batch via `confirm_cancel_and_close`.
+- **"Unanalyzed" Quick Filter & Keyboard Shortcuts:** Added `Unanalyzed` (`Por analisar`) to the toolbar filter; `Ctrl+F` / `Cmd+F` focuses the search input and `Esc` closes active modals/drawers or clears search.
+- **Silent GitHub Update Check & In-App Bug Reporting:** Startup check against GitHub Releases (`releases/latest`) with real SemVer comparison, offline-safe fallback, sidebar/Settings update notice, `v0.2.0` **About & Support** section, `Report a bug` action (`open_github_url`), and `.github/ISSUE_TEMPLATE/bug_report.yml`.
+
+### Security
+- **Strict CSP & Minimal Capabilities:** Enabled a restrictive Content Security Policy in `tauri.conf.json` while keeping `capabilities/default.json` limited to `"core:default"`.
+- **ONNX Model Integrity & Closed IPC Surface:** Removed arbitrary `model_path` overrides from IPC, gated the `CARGO_MANIFEST_DIR` fallback under `#[cfg(debug_assertions)]`, validated `skey.onnx` bytes against its pinned SHA-256 hash before initializing ONNX Runtime, and blocked percent-encoded path traversal (`%`) in `validate_github_url`.
+- **Hardened `master.db` Write & Restore Integrity:** Closed the pre-write TOCTOU window (re-checking Rekordbox processes and `master.db` SHA-256 before `OpenMode::ReadWrite`), switched writes to `BEGIN IMMEDIATE` with fresh-row optimistic guard revalidation, enforced strict `manifest.json` / `backup_id` / `expected_target_db` validation, added staged atomic restore with automatic quarantine rollback guard, restricted quarantine copy fallback to cross-device errors with exclusive locking, enforced canonical path confinement (`\\?\` normalized), and replaced non-Windows `open_exclusive` fail-open with `compile_error!`.
+- **Operational Synchronization & Fail-Closed Guards:** Serialized library loading against writes/restores, added atomic `Closing` state to prevent writes starting during shutdown, validated `get_backup_details` against the active `master.db`, enforced fail-closed restore confirmation warnings in `BackupsModal`, and updated yanked `field-offset` (`0.3.7` -> `0.3.8`).
+
+### Fixed
+- **Panic & OOM Hardening:** Made `CanonicalKey.tonic` private with Serde `0..=11` validation and `NaN`/non-finite guards in `should_preselect`; fixed multi-byte UTF-8 slicing in `parse_scale_name`; replaced panicking `outputs["probs"]` indexing; validated sample rates (`8_000..=384_000 Hz`), sample ceilings (`try_reserve`), zero-channel/zero-frame packets, and cooperative cancellation during decoding and resampling; rejected zero-channel/zero-rate decoders in audio preview; eliminated truncating/unchecked integer casts in `app-store` and `rb-library`; added `busy_timeout(5s)` and explicit error reporting for `app.db` backup history writes.
 
 ## [0.1.0] - 2026-12-28
 

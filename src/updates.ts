@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export const APP_VERSION = "0.1.1";
+export const APP_VERSION = "0.2.0";
 
 const GITHUB_REPO_BASE = "https://github.com/rodrigojcgoncalves/TrueKeyBox/";
 const GITHUB_RELEASES_API_URL =
