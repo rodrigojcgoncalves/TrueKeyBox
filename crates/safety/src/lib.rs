@@ -10,9 +10,10 @@ use rbox::db::{ConnectionOptions, OpenMode};
 use rbox::masterdb::establish_connection;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 use thiserror::Error;
@@ -33,6 +34,8 @@ pub enum SafetyError {
     ExclusiveLockFailed { path: String, detail: String },
     #[error("pasta invalida (nao pode ficar dentro da pasta do Rekordbox nem junto da master.db): {0}")]
     InvalidDirectory(String),
+    #[error("manifesto de backup invalido: {0}")]
+    InvalidManifest(String),
     #[error("ficheiro ou backup nao encontrado: {0}")]
     NotFound(String),
     #[error("integridade SQLCipher/SQLite falhou: {0}")]
@@ -181,40 +184,124 @@ pub fn assert_rekordbox_closed() -> Result<(), SafetyError> {
     Ok(())
 }
 
-fn normalize_path_str(p: &Path) -> String {
-    let abs = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
-    abs.to_string_lossy()
+/// Valida `backup_id` com allowlist ASCII estrita (`a-zA-Z0-9_-`).
+pub fn validate_backup_id(backup_id: &str) -> Result<&str, SafetyError> {
+    if backup_id.is_empty()
+        || backup_id.len() > 128
+        || !backup_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return Err(SafetyError::InvalidManifest(format!(
+            "backup_id invalido: {backup_id:?}"
+        )));
+    }
+    Ok(backup_id)
+}
+
+/// Remove o prefixo verbatim do Windows (`\\?\` ou `\\?\UNC\`) de forma consistente.
+pub fn strip_windows_verbatim_prefix(path_str: &str) -> String {
+    if let Some(unc) = path_str
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| path_str.strip_prefix("//?/UNC/"))
+    {
+        format!("//{unc}")
+    } else if let Some(rest) = path_str
+        .strip_prefix(r"\\?\")
+        .or_else(|| path_str.strip_prefix("//?/"))
+    {
+        rest.to_string()
+    } else {
+        path_str.to_string()
+    }
+}
+
+fn canonicalize_existing_or_ancestor(path: &Path) -> Result<PathBuf, SafetyError> {
+    if path.as_os_str().is_empty() {
+        return Err(SafetyError::InvalidDirectory(String::new()));
+    }
+    match fs::canonicalize(path) {
+        Ok(canon) => Ok(canon),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let anchored = if path.is_relative() {
+                std::env::current_dir()?.join(path)
+            } else {
+                path.to_path_buf()
+            };
+            let mut current = anchored.as_path();
+            let mut missing_tail = Vec::new();
+            loop {
+                match fs::canonicalize(current) {
+                    Ok(mut canon) => {
+                        for seg in missing_tail.into_iter().rev() {
+                            canon.push(seg);
+                        }
+                        return Ok(canon);
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                        match current.components().next_back() {
+                            Some(Component::Normal(seg)) => {
+                                missing_tail.push(seg.to_os_string());
+                                current = current.parent().ok_or_else(|| {
+                                    SafetyError::InvalidDirectory(path.display().to_string())
+                                })?;
+                            }
+                            _ => {
+                                return Err(SafetyError::InvalidDirectory(
+                                    path.display().to_string(),
+                                ));
+                            }
+                        }
+                    }
+                    Err(err) => return Err(SafetyError::Io(err)),
+                }
+            }
+        }
+        Err(e) => Err(SafetyError::Io(e)),
+    }
+}
+
+fn normalize_path_str(p: &Path) -> Result<String, SafetyError> {
+    let canon = canonicalize_existing_or_ancestor(p)?;
+    let stripped = strip_windows_verbatim_prefix(&canon.to_string_lossy());
+    Ok(stripped
         .replace('\\', "/")
         .trim_end_matches('/')
-        .to_ascii_lowercase()
+        .to_ascii_lowercase())
 }
 
 /// Garante que a pasta de backups/quarentena nunca fica dentro da pasta do Rekordbox nem da `master.db`.
 pub fn validate_isolated_dir(dir: &Path, source_db: &Path) -> Result<(), SafetyError> {
-    let norm_dir = normalize_path_str(dir);
+    let norm_dir = normalize_path_str(dir)?;
     if norm_dir.contains("/pioneer/rekordbox") {
         return Err(SafetyError::InvalidDirectory(dir.display().to_string()));
     }
-    if let Some(source_parent) = source_db.parent() {
-        let norm_parent = normalize_path_str(source_parent);
-        if !norm_parent.is_empty()
-            && (norm_dir == norm_parent || norm_dir.starts_with(&format!("{norm_parent}/")))
-        {
-            return Err(SafetyError::InvalidDirectory(dir.display().to_string()));
-        }
+    let source_parent = match source_db.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    let norm_parent = normalize_path_str(source_parent)?;
+    if !norm_parent.is_empty()
+        && (norm_dir == norm_parent || norm_dir.starts_with(&format!("{norm_parent}/")))
+    {
+        return Err(SafetyError::InvalidDirectory(dir.display().to_string()));
     }
     Ok(())
 }
 
+#[cfg(windows)]
 fn open_exclusive(path: &Path) -> Result<File, SafetyError> {
     let mut opts = OpenOptions::new();
-    opts.read(true).write(true);
-    #[cfg(windows)]
-    opts.share_mode(0);
+    opts.read(true).write(true).share_mode(0);
     opts.open(path).map_err(|e| SafetyError::ExclusiveLockFailed {
         path: path.display().to_string(),
         detail: e.to_string(),
     })
+}
+
+#[cfg(not(windows))]
+fn open_exclusive(_path: &Path) -> Result<File, SafetyError> {
+    compile_error!("safety::open_exclusive requer Windows (share_mode(0))");
 }
 
 /// Confirma no Windows que nenhum outro processo tem handle aberto sobre `master.db` e sidecars.
@@ -294,14 +381,44 @@ fn copy_file_verified(src: &Path, dst: &Path, exclusive_src: bool) -> Result<(u6
     Ok((total_bytes, actual))
 }
 
-fn move_to_quarantine(src: &Path, dst: &Path) -> Result<(), SafetyError> {
-    if fs::rename(src, dst).is_ok() {
-        return Ok(());
+fn is_cross_device_error(err: &std::io::Error) -> bool {
+    if err.kind() == std::io::ErrorKind::CrossesDevices {
+        return true;
     }
-    // Fallback cross-volume: copia verificada + remocao
-    let _ = copy_file_verified(src, dst, false)?;
-    fs::remove_file(src)?;
-    Ok(())
+    #[cfg(windows)]
+    if err.raw_os_error() == Some(17) {
+        // ERROR_NOT_SAME_DEVICE
+        return true;
+    }
+    false
+}
+
+fn move_to_quarantine(src: &Path, dst: &Path) -> Result<(), SafetyError> {
+    match fs::rename(src, dst) {
+        Ok(()) => Ok(()),
+        Err(e) if is_cross_device_error(&e) => {
+            // Fallback cross-volume: copia verificada com lock exclusivo + remocao
+            let _ = copy_file_verified(src, dst, true)?;
+            fs::remove_file(src)?;
+            Ok(())
+        }
+        Err(e) => Err(SafetyError::Io(e)),
+    }
+}
+
+fn move_back_from_quarantine(q_path: &Path, orig_path: &Path) -> Result<(), SafetyError> {
+    if orig_path.exists() {
+        let _ = fs::remove_file(orig_path);
+    }
+    match fs::rename(q_path, orig_path) {
+        Ok(()) => Ok(()),
+        Err(e) if is_cross_device_error(&e) => {
+            let _ = copy_file_verified(q_path, orig_path, false)?;
+            fs::remove_file(q_path)?;
+            Ok(())
+        }
+        Err(e) => Err(SafetyError::Io(e)),
+    }
 }
 
 /// Abre a BD SQLCipher em modo estritamente `ReadOnly` (via chave oficial do `rbox`) e valida
@@ -527,29 +644,180 @@ pub fn set_backup_post_write_hash(
     Ok(manifest)
 }
 
+#[derive(Debug, Clone, Copy)]
+enum RestoreFaultInjection {
+    None,
+    #[cfg(test)]
+    FailMidReplace,
+    #[cfg(test)]
+    CorruptBeforeFinalIntegrity,
+}
+
+struct RestoreRollbackGuard {
+    staged_files: Vec<PathBuf>,
+    quarantined_files: Vec<(PathBuf, PathBuf)>,
+    placed_files: Vec<PathBuf>,
+    quarantine_dir: Option<PathBuf>,
+    committed: bool,
+}
+
+impl RestoreRollbackGuard {
+    fn new() -> Self {
+        Self {
+            staged_files: Vec::new(),
+            quarantined_files: Vec::new(),
+            placed_files: Vec::new(),
+            quarantine_dir: None,
+            committed: false,
+        }
+    }
+}
+
+impl Drop for RestoreRollbackGuard {
+    fn drop(&mut self) {
+        if self.committed {
+            return;
+        }
+        for staged in &self.staged_files {
+            let _ = fs::remove_file(staged);
+        }
+        if !self.quarantined_files.is_empty() {
+            for placed in &self.placed_files {
+                let _ = fs::remove_file(placed);
+            }
+            for (orig_path, q_path) in &self.quarantined_files {
+                if q_path.is_file() {
+                    let _ = move_back_from_quarantine(q_path, orig_path);
+                }
+            }
+            if let Some(q_dir) = &self.quarantine_dir {
+                let _ = fs::remove_dir(q_dir);
+            }
+        }
+    }
+}
+
+fn validate_single_normal_filename(name: &str) -> Result<(), SafetyError> {
+    if name.is_empty() || name.contains('/') || name.contains('\\') {
+        return Err(SafetyError::InvalidManifest(format!(
+            "nome de ficheiro invalido no manifesto: {name:?}"
+        )));
+    }
+    let mut comps = Path::new(name).components();
+    match (comps.next(), comps.next()) {
+        (Some(Component::Normal(seg)), None) if seg.to_str() == Some(name) => Ok(()),
+        _ => Err(SafetyError::InvalidManifest(format!(
+            "nome de ficheiro nao e um segmento Normal unico: {name:?}"
+        ))),
+    }
+}
+
+fn validate_manifest_for_restore<'a>(
+    manifest: &'a BackupManifest,
+    expected_target_db: &Path,
+) -> Result<&'a str, SafetyError> {
+    validate_backup_id(&manifest.backup_id)?;
+    if manifest.files.is_empty() {
+        return Err(SafetyError::InvalidManifest("manifesto sem ficheiros".into()));
+    }
+
+    let expected_main_name = expected_target_db
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| SafetyError::NotFound(expected_target_db.display().to_string()))?;
+    validate_single_normal_filename(expected_main_name)?;
+
+    let norm_expected = normalize_path_str(expected_target_db)?;
+    let norm_manifest_src = normalize_path_str(Path::new(&manifest.source_db_path)).map_err(|e| {
+        SafetyError::InvalidManifest(format!(
+            "source_db_path invalido no manifesto ({}): {e}",
+            manifest.source_db_path
+        ))
+    })?;
+    if norm_manifest_src != norm_expected {
+        return Err(SafetyError::InvalidManifest(format!(
+            "source_db_path do manifesto ({}) nao corresponde a master.db esperada ({})",
+            manifest.source_db_path,
+            expected_target_db.display()
+        )));
+    }
+
+    let mut allowed_names = Vec::with_capacity(1 + SIDECARS.len());
+    allowed_names.push(expected_main_name.to_string());
+    for suffix in SIDECARS {
+        allowed_names.push(format!("{expected_main_name}{suffix}"));
+    }
+
+    let mut seen_lower = HashSet::with_capacity(manifest.files.len());
+    for entry in &manifest.files {
+        validate_single_normal_filename(&entry.name)?;
+        if !seen_lower.insert(entry.name.to_ascii_lowercase()) {
+            return Err(SafetyError::InvalidManifest(format!(
+                "entrada duplicada no manifesto: {}",
+                entry.name
+            )));
+        }
+        if !allowed_names.iter().any(|allowed| allowed == &entry.name) {
+            return Err(SafetyError::InvalidManifest(format!(
+                "ficheiro nao permitido no manifesto: {}",
+                entry.name
+            )));
+        }
+    }
+
+    if manifest.files[0].name != expected_main_name {
+        return Err(SafetyError::InvalidManifest(format!(
+            "primeiro ficheiro do manifesto ({}) tem de ser a BD principal ({expected_main_name})",
+            manifest.files[0].name
+        )));
+    }
+
+    Ok(manifest.files[0].name.as_str())
+}
+
 /// Restauro atomico (rollback):
 /// 1) confirma Rekordbox e rekordboxAgent fechados
-/// 2) valida SHA-256 + integridade do backup
-/// 3) move `master.db` atual (+ sidecars) para quarentena (nunca apaga nem toca em `master.backup*`)
-/// 4) repoe ficheiros do backup bit-exact e confirma SHA-256 e integridade finais.
+/// 2) valida manifesto (`backup_id`, `source_db_path == expected_target_db`, nomes de ficheiros)
+/// 3) valida SHA-256 + integridade do backup
+/// 4) faz staging dos ficheiros restaurados em ficheiros temporarios dentro de `target_dir` com SHA-256
+/// 5) move `master.db` atual (+ sidecars) para quarentena com rollback guard automatico
+/// 6) substitui atomicamente os ficheiros a partir do staging e confirma integridade e SHA-256 finais.
 pub fn restore_backup(
     backup_dir: &Path,
+    expected_target_db: &Path,
     quarantine_root: &Path,
     reason: &str,
 ) -> Result<RestoreReport, SafetyError> {
+    restore_backup_inner(
+        backup_dir,
+        expected_target_db,
+        quarantine_root,
+        reason,
+        RestoreFaultInjection::None,
+    )
+}
+
+fn restore_backup_inner(
+    backup_dir: &Path,
+    expected_target_db: &Path,
+    quarantine_root: &Path,
+    reason: &str,
+    #[allow(unused_variables)] fault: RestoreFaultInjection,
+) -> Result<RestoreReport, SafetyError> {
     assert_rekordbox_closed()?;
     let manifest = read_backup_manifest(backup_dir)?;
-    if manifest.files.is_empty() {
-        return Err(SafetyError::NotFound("manifesto sem ficheiros".into()));
-    }
+    let main_name = validate_manifest_for_restore(&manifest, expected_target_db)?.to_string();
 
-    let target_db = PathBuf::from(&manifest.source_db_path);
+    let target_db = expected_target_db.to_path_buf();
     let target_dir = target_db
         .parent()
         .ok_or_else(|| SafetyError::NotFound(target_db.display().to_string()))?;
+    if !target_dir.is_dir() {
+        return Err(SafetyError::NotFound(target_dir.display().to_string()));
+    }
     validate_isolated_dir(quarantine_root, &target_db)?;
 
-    // 1) Validar SHA-256 de todos os ficheiros no backup ANTES de tocar na BD atual
+    // 1) Validar SHA-256 de todos os ficheiros no backup ANTES de tocar na pasta alvo
     for entry in &manifest.files {
         let bk_file = backup_dir.join(&entry.name);
         if !bk_file.is_file() {
@@ -568,47 +836,91 @@ pub fn restore_backup(
     let main_entry = &manifest.files[0];
     check_db_integrity(&backup_dir.join(&main_entry.name))?;
 
-    // 2) Confirmar lock exclusivo sobre o destino se existir
+    // 2) Confirmar lock exclusivo sobre o destino e sidecars existentes
     if target_db.is_file() {
         check_exclusive_lock(&target_db)?;
+    } else {
+        for suffix in SIDECARS {
+            let sidecar = target_dir.join(format!("{main_name}{suffix}"));
+            if sidecar.is_file() {
+                let _lock = open_exclusive(&sidecar)?;
+            }
+        }
     }
 
-    // 3) Mover master.db atual (+ sidecars) para quarentena
+    // 3) Staging dos ficheiros restaurados em ficheiros temporarios dentro de target_dir com SHA-256
+    let mut guard = RestoreRollbackGuard::new();
+    let stage_id = next_backup_id();
+    let mut staged_pairs: Vec<(PathBuf, PathBuf, String)> = Vec::with_capacity(manifest.files.len());
+    for entry in &manifest.files {
+        let src = backup_dir.join(&entry.name);
+        let staged_path = target_dir.join(format!(".truekeybox-restore-{stage_id}-{}", entry.name));
+        let final_path = target_dir.join(&entry.name);
+        guard.staged_files.push(staged_path.clone());
+        let (_, actual) = copy_file_verified(&src, &staged_path, false)?;
+        if actual != entry.sha256 {
+            return Err(SafetyError::HashMismatch {
+                file: staged_path.display().to_string(),
+                expected: entry.sha256.clone(),
+                actual,
+            });
+        }
+        staged_pairs.push((staged_path, final_path, entry.sha256.clone()));
+    }
+
+    // 4) Mover master.db atual (+ sidecars) para quarentena (protegido pelo rollback guard)
     let safe_reason: String = reason
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
         .collect();
-    let q_dir = quarantine_root.join(format!("{}_{}_{}", next_backup_id(), safe_reason, manifest.backup_id));
+    let safe_reason = if safe_reason.is_empty() {
+        "restore".to_string()
+    } else {
+        safe_reason
+    };
+    let safe_backup_id = validate_backup_id(&manifest.backup_id)?;
+    let q_dir = quarantine_root.join(format!("{}_{}_{}", next_backup_id(), safe_reason, safe_backup_id));
     fs::create_dir_all(&q_dir)?;
+    guard.quarantine_dir = Some(q_dir.clone());
 
-    let main_name = &main_entry.name;
-    let cur_main = target_dir.join(main_name);
+    let cur_main = target_dir.join(&main_name);
     if cur_main.is_file() {
-        move_to_quarantine(&cur_main, &q_dir.join(main_name))?;
+        let q_main = q_dir.join(&main_name);
+        move_to_quarantine(&cur_main, &q_main)?;
+        guard.quarantined_files.push((cur_main, q_main));
     }
     for suffix in SIDECARS {
         let sidecar_name = format!("{main_name}{suffix}");
         let cur_sidecar = target_dir.join(&sidecar_name);
         if cur_sidecar.is_file() {
-            move_to_quarantine(&cur_sidecar, &q_dir.join(&sidecar_name))?;
+            let q_sidecar = q_dir.join(&sidecar_name);
+            move_to_quarantine(&cur_sidecar, &q_sidecar)?;
+            guard.quarantined_files.push((cur_sidecar, q_sidecar));
         }
     }
 
-    // 4) Restaurar backup bit-exact
-    for entry in &manifest.files {
-        let src = backup_dir.join(&entry.name);
-        let dst = target_dir.join(&entry.name);
-        let (_, actual) = copy_file_verified(&src, &dst, false)?;
-        if actual != entry.sha256 {
-            return Err(SafetyError::HashMismatch {
-                file: dst.display().to_string(),
-                expected: entry.sha256.clone(),
-                actual,
-            });
+    // 5) Substituir ficheiros alvo a partir do staging dentro de target_dir
+    for (idx, (staged_path, final_path, _expected_sha)) in staged_pairs.into_iter().enumerate() {
+        #[cfg(test)]
+        if matches!(fault, RestoreFaultInjection::FailMidReplace) && idx == 0 {
+            return Err(SafetyError::Io(std::io::Error::other(
+                "falha injetada durante substituicao de restauro",
+            )));
         }
+        #[cfg(not(test))]
+        let _ = idx;
+
+        fs::rename(&staged_path, &final_path)?;
+        guard.staged_files.retain(|p| p != &staged_path);
+        guard.placed_files.push(final_path);
     }
 
-    // 5) Confirmar integridade e hash final no destino restaurado
+    #[cfg(test)]
+    if matches!(fault, RestoreFaultInjection::CorruptBeforeFinalIntegrity) {
+        fs::write(&target_db, b"corrupted-after-restore-placement")?;
+    }
+
+    // 6) Confirmar integridade e hash final no destino restaurado (erro dispara rollback da quarentena)
     check_db_integrity(&target_db)?;
     let final_sha = sha256_file_hex(&target_db)?;
     if final_sha != main_entry.sha256 {
@@ -618,6 +930,8 @@ pub fn restore_backup(
             actual: final_sha,
         });
     }
+
+    guard.committed = true;
 
     Ok(RestoreReport {
         backup_id: manifest.backup_id,
@@ -727,8 +1041,13 @@ mod tests {
         assert!(check_db_integrity(&test_db).is_err());
 
         // 3) Restauro manual via restore_backup
-        let report = restore_backup(&handle.backup_dir, &quarantine_root, "manual_restore")
-            .expect("restauro deve repor hash original");
+        let report = restore_backup(
+            &handle.backup_dir,
+            &test_db,
+            &quarantine_root,
+            "manual_restore",
+        )
+        .expect("restauro deve repor hash original");
         assert_eq!(report.restored_sha256, orig_sha);
         assert_eq!(sha256_file_hex(&test_db).unwrap(), orig_sha);
         let integrity = check_db_integrity(&test_db).unwrap();
@@ -760,7 +1079,7 @@ mod tests {
         // Corromper o ficheiro de backup
         fs::write(handle.backup_dir.join("master.db"), b"tampered").unwrap();
 
-        let err = restore_backup(&handle.backup_dir, &quarantine_root, "test").unwrap_err();
+        let err = restore_backup(&handle.backup_dir, &test_db, &quarantine_root, "test").unwrap_err();
         assert!(matches!(err, SafetyError::HashMismatch { .. }));
         // A BD alvo nao foi tocada nem movida para quarentena
         assert_eq!(sha256_file_hex(&test_db).unwrap(), orig_sha);
@@ -822,5 +1141,243 @@ mod tests {
         assert_eq!(legacy.changes[0].old_key, None);
         assert_eq!(legacy.changes[0].new_key, None);
         assert_eq!(legacy.changes[0].resolved_new_key(), Some(new_k));
+    }
+
+    fn write_custom_manifest(backup_dir: &Path, manifest: &BackupManifest) {
+        fs::create_dir_all(backup_dir).unwrap();
+        let data = serde_json::to_vec_pretty(manifest).unwrap();
+        fs::write(backup_dir.join(MANIFEST_FILE), data).unwrap();
+    }
+
+    #[test]
+    fn restore_rejects_manifest_entry_with_traversal_or_absolute_path() {
+        let work = TempDir::new("manifest-traversal");
+        let sim_rb = work.0.join("sim_rb");
+        let backups = work.0.join("backups");
+        let quarantine = work.0.join("quarantine");
+        fs::create_dir_all(&sim_rb).unwrap();
+
+        let target_db = sim_rb.join("master.db");
+        fs::write(&target_db, b"original-db").unwrap();
+        let orig_sha = sha256_file_hex(&target_db).unwrap();
+
+        let bad_names = [
+            "../master.db",
+            r"..\master.db",
+            r"C:\Windows\Temp\master.db",
+            "/etc/passwd",
+            "sub/master.db",
+            "other.db",
+            "",
+        ];
+
+        for (i, bad_name) in bad_names.iter().enumerate() {
+            let bk_dir = backups.join(format!("bk_{i}"));
+            let manifest = BackupManifest {
+                backup_id: format!("20261228T000000Z_0001_{i:03}"),
+                created_at_utc: "2026-12-28T00:00:00Z".into(),
+                source_db_path: target_db.display().to_string(),
+                files: vec![BackupFileEntry {
+                    name: (*bad_name).to_string(),
+                    size_bytes: 11,
+                    sha256: orig_sha.clone(),
+                }],
+                track_count: 0,
+                changes: vec![],
+                pre_integrity_ok: true,
+                post_write_sha256: None,
+            };
+            write_custom_manifest(&bk_dir, &manifest);
+
+            let err = restore_backup(&bk_dir, &target_db, &quarantine, "test").unwrap_err();
+            assert!(
+                matches!(err, SafetyError::InvalidManifest(_)),
+                "esperava InvalidManifest para entry.name={bad_name:?}, obtive: {err}"
+            );
+        }
+
+        // Entradas duplicadas tambem tem de ser rejeitadas
+        let dup_dir = backups.join("bk_dup");
+        let dup_manifest = BackupManifest {
+            backup_id: "20261228T000000Z_0001_dup".into(),
+            created_at_utc: "2026-12-28T00:00:00Z".into(),
+            source_db_path: target_db.display().to_string(),
+            files: vec![
+                BackupFileEntry {
+                    name: "master.db".into(),
+                    size_bytes: 11,
+                    sha256: orig_sha.clone(),
+                },
+                BackupFileEntry {
+                    name: "master.db".into(),
+                    size_bytes: 11,
+                    sha256: orig_sha.clone(),
+                },
+            ],
+            track_count: 0,
+            changes: vec![],
+            pre_integrity_ok: true,
+            post_write_sha256: None,
+        };
+        write_custom_manifest(&dup_dir, &dup_manifest);
+        let err = restore_backup(&dup_dir, &target_db, &quarantine, "test").unwrap_err();
+        assert!(matches!(err, SafetyError::InvalidManifest(_)));
+
+        // A BD alvo nao foi tocada e nenhuma quarentena foi criada
+        assert_eq!(sha256_file_hex(&target_db).unwrap(), orig_sha);
+        assert!(!quarantine.exists());
+    }
+
+    #[test]
+    fn restore_rejects_invalid_backup_id() {
+        let work = TempDir::new("invalid-backup-id");
+        let sim_rb = work.0.join("sim_rb");
+        let backups = work.0.join("backups");
+        let quarantine = work.0.join("quarantine");
+        fs::create_dir_all(&sim_rb).unwrap();
+
+        let target_db = sim_rb.join("master.db");
+        fs::write(&target_db, b"original-db").unwrap();
+        let orig_sha = sha256_file_hex(&target_db).unwrap();
+
+        for (i, bad_id) in ["", "../escape", r"..\escape", "bad/id", "bad id", "id.with.dot"].iter().enumerate() {
+            let bk_dir = backups.join(format!("bk_{i}"));
+            let manifest = BackupManifest {
+                backup_id: (*bad_id).to_string(),
+                created_at_utc: "2026-12-28T00:00:00Z".into(),
+                source_db_path: target_db.display().to_string(),
+                files: vec![BackupFileEntry {
+                    name: "master.db".into(),
+                    size_bytes: 11,
+                    sha256: orig_sha.clone(),
+                }],
+                track_count: 0,
+                changes: vec![],
+                pre_integrity_ok: true,
+                post_write_sha256: None,
+            };
+            write_custom_manifest(&bk_dir, &manifest);
+
+            let err = restore_backup(&bk_dir, &target_db, &quarantine, "test").unwrap_err();
+            assert!(
+                matches!(err, SafetyError::InvalidManifest(_)),
+                "esperava InvalidManifest para backup_id={bad_id:?}, obtive: {err}"
+            );
+        }
+
+        assert_eq!(sha256_file_hex(&target_db).unwrap(), orig_sha);
+        assert!(!quarantine.exists());
+    }
+
+    #[test]
+    fn restore_rejects_divergent_source_db_path() {
+        let work = TempDir::new("divergent-source");
+        let sim_rb_a = work.0.join("sim_rb_a");
+        let sim_rb_b = work.0.join("sim_rb_b");
+        let backups = work.0.join("backups");
+        let quarantine = work.0.join("quarantine");
+        fs::create_dir_all(&sim_rb_a).unwrap();
+        fs::create_dir_all(&sim_rb_b).unwrap();
+
+        let db_a = sim_rb_a.join("master.db");
+        let db_b = sim_rb_b.join("master.db");
+        fs::write(&db_a, b"db-a-bytes").unwrap();
+        fs::write(&db_b, b"db-b-bytes").unwrap();
+        let sha_a = sha256_file_hex(&db_a).unwrap();
+        let sha_b = sha256_file_hex(&db_b).unwrap();
+
+        let bk_dir = backups.join("bk_a");
+        let manifest = BackupManifest {
+            backup_id: "20261228T000000Z_0001_001".into(),
+            created_at_utc: "2026-12-28T00:00:00Z".into(),
+            source_db_path: db_a.display().to_string(),
+            files: vec![BackupFileEntry {
+                name: "master.db".into(),
+                size_bytes: 10,
+                sha256: sha_a.clone(),
+            }],
+            track_count: 0,
+            changes: vec![],
+            pre_integrity_ok: true,
+            post_write_sha256: None,
+        };
+        write_custom_manifest(&bk_dir, &manifest);
+
+        let err = restore_backup(&bk_dir, &db_b, &quarantine, "test").unwrap_err();
+        assert!(matches!(err, SafetyError::InvalidManifest(_)));
+        assert_eq!(sha256_file_hex(&db_a).unwrap(), sha_a);
+        assert_eq!(sha256_file_hex(&db_b).unwrap(), sha_b);
+        assert!(!quarantine.exists());
+    }
+
+    #[test]
+    fn restore_rolls_back_from_quarantine_when_failing_mid_restore() {
+        let Some(snap_db) = latest_etapa0_snapshot_db() else {
+            return;
+        };
+
+        for (label, fault) in [
+            ("mid_replace", RestoreFaultInjection::FailMidReplace),
+            (
+                "corrupt_final",
+                RestoreFaultInjection::CorruptBeforeFinalIntegrity,
+            ),
+        ] {
+            let work = TempDir::new(&format!("rollback-{label}"));
+            let sim_rb = work.0.join("sim_rb");
+            let backups_root = work.0.join("backups");
+            let quarantine_root = work.0.join("quarantine");
+            fs::create_dir_all(&sim_rb).unwrap();
+
+            let test_db = sim_rb.join("master.db");
+            fs::copy(&snap_db, &test_db).unwrap();
+            let handle = create_pre_write_backup(&test_db, &backups_root, vec![]).unwrap();
+
+            // Simula estado atual da BD (+ sidecar -wal) antes do restauro falhar a meio
+            let pre_restore_db_bytes = b"pre-restore-live-db-state";
+            let pre_restore_wal_bytes = b"pre-restore-live-wal-state";
+            fs::write(&test_db, pre_restore_db_bytes).unwrap();
+            let wal_path = sim_rb.join("master.db-wal");
+            fs::write(&wal_path, pre_restore_wal_bytes).unwrap();
+            let pre_db_sha = sha256_file_hex(&test_db).unwrap();
+            let pre_wal_sha = sha256_file_hex(&wal_path).unwrap();
+
+            let err = restore_backup_inner(
+                &handle.backup_dir,
+                &test_db,
+                &quarantine_root,
+                "rollback_test",
+                fault,
+            )
+            .expect_err("falha injetada no restauro deve falhar e acionar rollback da quarentena");
+            let _ = err;
+
+            // O rollback guard tem de repor exatamente a BD e o sidecar que estavam na quarentena
+            assert_eq!(
+                sha256_file_hex(&test_db).unwrap(),
+                pre_db_sha,
+                "master.db deve voltar ao estado pre-restauro em {label}"
+            );
+            assert_eq!(
+                sha256_file_hex(&wal_path).unwrap(),
+                pre_wal_sha,
+                "master.db-wal deve voltar ao estado pre-restauro em {label}"
+            );
+
+            // Nenhum ficheiro temporario de staging pode ficar abandonado em target_dir
+            let leftovers: Vec<_> = fs::read_dir(&sim_rb)
+                .unwrap()
+                .flatten()
+                .filter(|e| {
+                    e.file_name()
+                        .to_string_lossy()
+                        .starts_with(".truekeybox-restore-")
+                })
+                .collect();
+            assert!(
+                leftovers.is_empty(),
+                "ficheiros de staging abandonados em {label}: {leftovers:?}"
+            );
+        }
     }
 }

@@ -11,11 +11,11 @@ use rb_library::{
 use safety::{
     check_rekordbox_status as safety_check_rb, has_nonempty_wal, read_backup_manifest,
     restore_backup as safety_restore_backup, sha256_file_hex as safety_sha256_file,
-    RekordboxStatus, RestoreReport,
+    strip_windows_verbatim_prefix, validate_backup_id, RekordboxStatus, RestoreReport,
 };
 use serde::Serialize;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -25,7 +25,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 struct AppState {
     library: Mutex<Option<LibrarySnapshot>>,
     cancel_flag: Arc<AtomicBool>,
-    running: AtomicBool,
+    running: Arc<AtomicBool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -233,21 +233,40 @@ fn list_backups(app: AppHandle) -> Result<Vec<BackupRecord>, String> {
     store.list_backups(50).map_err(|e| e.to_string())
 }
 
-fn ensure_backup_dir_in_root(backup_dir: &PathBuf, backups_root: &PathBuf) -> Result<(), String> {
-    let norm_root = std::path::absolute(backups_root)
-        .unwrap_or_else(|_| backups_root.clone())
-        .to_string_lossy()
+fn normalize_canonical_path_str(p: &Path) -> String {
+    strip_windows_verbatim_prefix(&p.to_string_lossy())
         .replace('\\', "/")
-        .to_ascii_lowercase();
-    let norm_dir = std::path::absolute(backup_dir)
-        .unwrap_or_else(|_| backup_dir.clone())
-        .to_string_lossy()
-        .replace('\\', "/")
-        .to_ascii_lowercase();
-    if !norm_dir.starts_with(&format!("{}/", norm_root.trim_end_matches('/'))) {
+        .trim_end_matches('/')
+        .to_ascii_lowercase()
+}
+
+fn ensure_backup_dir_in_root(backup_dir: &Path, backups_root: &Path) -> Result<PathBuf, String> {
+    let canon_root = std::fs::canonicalize(backups_root)
+        .map_err(|e| format!("nao foi possivel canonicalizar pasta de backups: {e}"))?;
+    let canon_dir = std::fs::canonicalize(backup_dir)
+        .map_err(|e| format!("nao foi possivel canonicalizar pasta do backup: {e}"))?;
+    let norm_root = normalize_canonical_path_str(&canon_root);
+    let norm_dir = normalize_canonical_path_str(&canon_dir);
+    if !norm_dir.starts_with(&format!("{norm_root}/")) {
         return Err("caminho de backup fora da pasta gerida pela aplicacao".into());
     }
-    Ok(())
+    Ok(canon_dir)
+}
+
+fn resolve_active_db_path(state: &AppState) -> Result<PathBuf, String> {
+    let guard = state.library.lock().map_err(|_| "lock poisoned")?;
+    if let Some(lib) = guard.as_ref() {
+        Ok(PathBuf::from(&lib.db_path))
+    } else {
+        RekordboxLibrary::resolve_default_db_path().map_err(|e| e.to_string())
+    }
+}
+
+fn log_and_emit_warning(app: &AppHandle, msg: &str) {
+    eprintln!("[TrueKeyBox] aviso: {msg}");
+    if let Err(emit_err) = app.emit("app:aviso", msg) {
+        eprintln!("[TrueKeyBox] aviso: falha ao emitir evento app:aviso: {emit_err}");
+    }
 }
 
 #[tauri::command]
@@ -256,6 +275,7 @@ async fn get_backup_details(
     state: State<'_, AppState>,
     backup_id: String,
 ) -> Result<BackupDetails, String> {
+    validate_backup_id(&backup_id).map_err(|e| e.to_string())?;
     let store_path = app_store_path(&app)?;
     let backups_root = backups_root_path(&app)?;
     // Fallback de titulos para manifestos legados da Etapa 2 sem campo `title`
@@ -274,8 +294,9 @@ async fn get_backup_details(
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("backup nao encontrado no historico: {backup_id}"))?;
 
-        let backup_dir = PathBuf::from(&record.backup_dir);
-        ensure_backup_dir_in_root(&backup_dir, &backups_root)?;
+        let safe_backup_id = validate_backup_id(&record.backup_id).map_err(|e| e.to_string())?;
+        let candidate_dir = backups_root.join(safe_backup_id);
+        let backup_dir = ensure_backup_dir_in_root(&candidate_dir, &backups_root)?;
 
         let manifest = read_backup_manifest(&backup_dir).map_err(|e| e.to_string())?;
         let has_newer = store
@@ -344,28 +365,23 @@ async fn apply_key_changes(
     {
         return Err("ja existe uma operacao de analise ou escrita em curso".into());
     }
-    let _guard = RunningGuard(&state.running);
+    let running_guard = RunningGuard(Arc::clone(&state.running));
 
-    let db_path = {
-        let guard = state.library.lock().map_err(|_| "lock poisoned")?;
-        if let Some(lib) = guard.as_ref() {
-            PathBuf::from(&lib.db_path)
-        } else {
-            RekordboxLibrary::resolve_default_db_path().map_err(|e| e.to_string())?
-        }
-    };
+    let db_path = resolve_active_db_path(&state)?;
     let backups_root = backups_root_path(&app)?;
     let quarantine_root = quarantine_root_path(&app)?;
     let store_path = app_store_path(&app)?;
     let track_count = changes.len();
+    let app_for_task = app.clone();
 
     tauri::async_runtime::spawn_blocking(move || -> Result<ApplyOutcome, String> {
+        let _running_guard = running_guard;
         let store = AppStore::open(&store_path).map_err(|e| e.to_string())?;
         let db_path_str = db_path.display().to_string();
 
         match apply_key_changes_safe(&db_path, &changes, &backups_root, &quarantine_root) {
             Ok(outcome) => {
-                let _ = store.record_backup(&BackupRecord {
+                if let Err(err) = store.record_backup(&BackupRecord {
                     backup_id: outcome.backup_id.clone(),
                     created_at_utc: outcome.created_at_utc.clone(),
                     source_db_path: db_path_str,
@@ -375,7 +391,15 @@ async fn apply_key_changes(
                     track_count: outcome.applied_count,
                     status: "applied".into(),
                     detail: None,
-                });
+                }) {
+                    log_and_emit_warning(
+                        &app_for_task,
+                        &format!(
+                            "Alteracoes aplicadas na master.db (backup {}), mas falhou o registo no historico local (app.db): {err}",
+                            outcome.backup_id
+                        ),
+                    );
+                }
                 Ok(outcome)
             }
             Err(LibraryError::WriteRolledBack {
@@ -387,8 +411,8 @@ async fn apply_key_changes(
                 quarantine_dir,
             }) => {
                 let msg = format!("{cause} (quarentena: {quarantine_dir})");
-                let _ = store.record_backup(&BackupRecord {
-                    backup_id,
+                let store_note = match store.record_backup(&BackupRecord {
+                    backup_id: backup_id.clone(),
                     created_at_utc,
                     source_db_path: db_path_str,
                     backup_dir,
@@ -397,9 +421,18 @@ async fn apply_key_changes(
                     track_count,
                     status: "rolled_back_auto".into(),
                     detail: Some(msg.clone()),
-                });
+                }) {
+                    Ok(()) => String::new(),
+                    Err(err) => {
+                        let warn = format!(
+                            "Falha ao registar rollback automatico {backup_id} em app.db: {err}"
+                        );
+                        log_and_emit_warning(&app_for_task, &warn);
+                        format!(" (aviso historico local: {err})")
+                    }
+                };
                 Err(format!(
-                    "Escrita falhou e o rollback automatico repos a master.db original: {msg}"
+                    "Escrita falhou e o rollback automatico repos a master.db original: {msg}{store_note}"
                 ))
             }
             Err(LibraryError::WriteAndRollbackFailed {
@@ -411,8 +444,8 @@ async fn apply_key_changes(
                 backup_sha256,
             }) => {
                 let msg = format!("{cause} | rollback: {rollback_error}");
-                let _ = store.record_backup(&BackupRecord {
-                    backup_id,
+                let store_note = match store.record_backup(&BackupRecord {
+                    backup_id: backup_id.clone(),
                     created_at_utc,
                     source_db_path: db_path_str,
                     backup_dir: backup_dir.clone(),
@@ -421,9 +454,18 @@ async fn apply_key_changes(
                     track_count,
                     status: "failed".into(),
                     detail: Some(msg.clone()),
-                });
+                }) {
+                    Ok(()) => String::new(),
+                    Err(err) => {
+                        let warn = format!(
+                            "Falha ao registar erro critico {backup_id} em app.db: {err}"
+                        );
+                        log_and_emit_warning(&app_for_task, &warn);
+                        format!(" (aviso historico local: {err})")
+                    }
+                };
                 Err(format!(
-                    "ERRO CRITICO: escrita e rollback falharam ({msg}). Backup intacto em {backup_dir}"
+                    "ERRO CRITICO: escrita e rollback falharam ({msg}). Backup intacto em {backup_dir}{store_note}"
                 ))
             }
             Err(other) => Err(other.to_string()),
@@ -446,30 +488,48 @@ async fn restore_backup(
     {
         return Err("ja existe uma operacao em curso".into());
     }
-    let _guard = RunningGuard(&state.running);
+    let running_guard = RunningGuard(Arc::clone(&state.running));
 
+    validate_backup_id(&backup_id).map_err(|e| e.to_string())?;
+    let expected_db_path = resolve_active_db_path(&state)?;
     let store_path = app_store_path(&app)?;
     let backups_root = backups_root_path(&app)?;
     let quarantine_root = quarantine_root_path(&app)?;
+    let app_for_task = app.clone();
 
     tauri::async_runtime::spawn_blocking(move || -> Result<RestoreReport, String> {
+        let _running_guard = running_guard;
         let store = AppStore::open(&store_path).map_err(|e| e.to_string())?;
         let record = store
             .get_backup(&backup_id)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("backup nao encontrado no historico: {backup_id}"))?;
 
-        let backup_dir = PathBuf::from(&record.backup_dir);
-        ensure_backup_dir_in_root(&backup_dir, &backups_root)?;
+        let safe_backup_id = validate_backup_id(&record.backup_id).map_err(|e| e.to_string())?;
+        let candidate_dir = backups_root.join(safe_backup_id);
+        let backup_dir = ensure_backup_dir_in_root(&candidate_dir, &backups_root)?;
 
-        let report = safety_restore_backup(&backup_dir, &quarantine_root, "manual_restore")
-            .map_err(|e| e.to_string())?;
-        let _ = store.update_backup_status(
-            &backup_id,
+        let report = safety_restore_backup(
+            &backup_dir,
+            &expected_db_path,
+            &quarantine_root,
+            "manual_restore",
+        )
+        .map_err(|e| e.to_string())?;
+        if let Err(err) = store.update_backup_status(
+            safe_backup_id,
             "restored",
             None,
             Some(&report.quarantine_dir),
-        );
+        ) {
+            log_and_emit_warning(
+                &app_for_task,
+                &format!(
+                    "Backup {safe_backup_id} restaurado na master.db (quarentena: {}), mas falhou a atualizacao do estado no historico local (app.db): {err}",
+                    report.quarantine_dir
+                ),
+            );
+        }
         Ok(report)
     })
     .await
@@ -477,8 +537,23 @@ async fn restore_backup(
 }
 
 #[tauri::command]
-fn load_library(state: State<'_, AppState>) -> Result<LibrarySnapshot, String> {
-    let snapshot = RekordboxLibrary::load_default().map_err(|e| e.to_string())?;
+async fn load_library(state: State<'_, AppState>) -> Result<LibrarySnapshot, String> {
+    if state.running.load(Ordering::SeqCst) {
+        return Err("ja existe uma operacao de analise, escrita ou restauro em curso".into());
+    }
+    let running = Arc::clone(&state.running);
+    let snapshot = tauri::async_runtime::spawn_blocking(move || -> Result<LibrarySnapshot, String> {
+        if running.load(Ordering::SeqCst) {
+            return Err("ja existe uma operacao de analise, escrita ou restauro em curso".into());
+        }
+        RekordboxLibrary::load_default().map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("erro thread carregamento biblioteca: {e}"))??;
+
+    if state.running.load(Ordering::SeqCst) {
+        return Err("ja existe uma operacao de analise, escrita ou restauro em curso".into());
+    }
     *state.library.lock().map_err(|_| "lock poisoned")? = Some(snapshot.clone());
     Ok(snapshot)
 }
@@ -528,9 +603,9 @@ fn cancel_analysis(state: State<'_, AppState>) -> bool {
     state.running.load(Ordering::SeqCst)
 }
 
-struct RunningGuard<'a>(&'a AtomicBool);
+struct RunningGuard(Arc<AtomicBool>);
 
-impl Drop for RunningGuard<'_> {
+impl Drop for RunningGuard {
     fn drop(&mut self) {
         self.0.store(false, Ordering::SeqCst);
     }
@@ -550,7 +625,7 @@ async fn start_analysis(
     {
         return Err("ja existe uma analise em curso".into());
     }
-    let _guard = RunningGuard(&state.running);
+    let running_guard = RunningGuard(Arc::clone(&state.running));
     state.cancel_flag.store(false, Ordering::SeqCst);
 
     let tracks_by_id: HashMap<String, String> = {
@@ -571,6 +646,7 @@ async fn start_analysis(
     let app_for_task = app.clone();
 
     tauri::async_runtime::spawn_blocking(move || -> Result<BatchSummary, String> {
+        let _running_guard = running_guard;
         let engine = SkeyEngine::from_model_path(&model).map_err(|e| e.to_string())?;
         let model_id = engine.model_sha256().to_string();
         let store = Mutex::new(AppStore::open(&store_path).map_err(|e| e.to_string())?);
@@ -802,7 +878,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::validate_github_url;
+    use super::{ensure_backup_dir_in_root, validate_github_url};
 
     #[test]
     fn allows_repo_issue_and_release_urls() {
@@ -820,5 +896,25 @@ mod tests {
         assert!(validate_github_url("https://github.com/rodrigojcgoncalves/TrueKeyBox/issues new").is_err());
         assert!(validate_github_url("https://github.com/rodrigojcgoncalves/TrueKeyBox/issues\"foo").is_err());
         assert!(validate_github_url("https://github.com/rodrigojcgoncalves/TrueKeyBox/issues\nfoo").is_err());
+    }
+
+    #[test]
+    fn confines_backup_dir_to_canonical_backups_root() {
+        let base = std::env::temp_dir().join(format!(
+            "truekeybox-confine-test-{}",
+            std::process::id()
+        ));
+        let root = base.join("backups");
+        let inside = root.join("20261228T000000Z_0001_001");
+        let outside = base.join("other");
+        std::fs::create_dir_all(&inside).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+
+        assert!(ensure_backup_dir_in_root(&inside, &root).is_ok());
+        assert!(ensure_backup_dir_in_root(&outside, &root).is_err());
+        assert!(ensure_backup_dir_in_root(&root.join("..").join("other"), &root).is_err());
+        assert!(ensure_backup_dir_in_root(&root.join("missing"), &root).is_err());
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

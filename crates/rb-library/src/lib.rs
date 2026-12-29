@@ -4,7 +4,7 @@
 use key_core::{CanonicalKey, DjmdKeyMap};
 use rbox::db::{ConnectionOptions, OpenMode};
 use rbox::masterdb::DjmdContent;
-use rbox::{locate_library, MasterDb, ModelUpdate, PlaylistType};
+use rbox::{locate_library, MasterDb, Model, ModelUpdate, PlaylistType};
 use safety::{
     assert_rekordbox_closed, check_db_integrity, check_rekordbox_status, create_pre_write_backup,
     read_table_counts, restore_backup, set_backup_post_write_hash, sha256_file_hex,
@@ -374,7 +374,28 @@ fn increment_track_info_updated(current: Option<&str>) -> String {
     let cur: u64 = current
         .and_then(|s| s.trim().parse::<u64>().ok())
         .unwrap_or(0);
-    (cur + 1).to_string()
+    cur.saturating_add(1).to_string()
+}
+
+#[derive(Debug)]
+enum TxError {
+    Diesel(diesel::result::Error),
+    Msg(String),
+}
+
+impl From<diesel::result::Error> for TxError {
+    fn from(err: diesel::result::Error) -> Self {
+        Self::Diesel(err)
+    }
+}
+
+impl std::fmt::Display for TxError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Diesel(e) => write!(f, "{e}"),
+            Self::Msg(m) => write!(f, "{m}"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -427,7 +448,7 @@ fn apply_key_changes_inner(
     }
 
     // 1) Pre-leitura e validacao em modo ReadOnly (fecha ligacao antes do backup exclusivo)
-    let (prepared_items, planned, applied_meta, pre_counts, pre_local_usn) = {
+    let (planned, applied_meta, pre_counts, pre_local_usn) = {
         let mut ro_opts = ConnectionOptions::default();
         ro_opts.open_mode = OpenMode::ReadOnly;
         let db = MasterDb::new_with_open_options(db_path, &ro_opts)
@@ -437,7 +458,6 @@ fn apply_key_changes_inner(
         let key_map = DjmdKeyMap::from_rows(raw_keys.into_iter().map(|k| (k.id, k.name)));
         let pre_local_usn = db.get_local_usn().map_err(|e| LibraryError::Rbox(e.to_string()))?;
 
-        let mut prepared_items: Vec<DjmdContent> = Vec::with_capacity(requests.len());
         let mut planned: Vec<PlannedChangeSummary> = Vec::with_capacity(requests.len());
         let mut applied_meta: Vec<AppliedKeyChange> = Vec::with_capacity(requests.len());
 
@@ -452,7 +472,7 @@ fn apply_key_changes_inner(
                 })?
                 .to_string();
 
-            let mut item = db
+            let item = db
                 .get_content_by_id(&req.content_id)
                 .map_err(|e| LibraryError::Rbox(e.to_string()))?
                 .ok_or_else(|| {
@@ -478,8 +498,6 @@ fn apply_key_changes_inner(
             let title = item.title.clone().unwrap_or_default();
             let old_tiu = item.track_info_updated.clone();
             let new_tiu = increment_track_info_updated(old_tiu.as_deref());
-            item.key_id = Some(target_key_id.clone());
-            item.track_info_updated = Some(new_tiu.clone());
 
             let camelot = req.target_key.to_camelot().to_string();
             planned.push(PlannedChangeSummary {
@@ -499,12 +517,11 @@ fn apply_key_changes_inner(
                 old_track_info_updated: old_tiu,
                 new_track_info_updated: new_tiu,
             });
-            prepared_items.push(item);
         }
 
         drop(db);
         let pre_counts = read_table_counts(db_path)?;
-        (prepared_items, planned, applied_meta, pre_counts, pre_local_usn)
+        (planned, applied_meta, pre_counts, pre_local_usn)
     };
 
     // 2) Backup atomico pre-escrita validado
@@ -514,7 +531,18 @@ fn apply_key_changes_inner(
         .files
         .first()
         .map(|f| f.sha256.clone())
-        .unwrap_or_default();
+        .ok_or_else(|| LibraryError::Validation("manifesto de backup sem ficheiro principal".into()))?;
+
+    // 2.5) Fechar janela TOCTOU imediatamente antes de abrir master.db em modo ReadWrite
+    assert_rekordbox_closed()?;
+    let current_sha256 = sha256_file_hex(db_path)?;
+    if current_sha256 != backup_sha256 {
+        return Err(LibraryError::Safety(SafetyError::HashMismatch {
+            file: db_path.display().to_string(),
+            expected: backup_sha256,
+            actual: current_sha256,
+        }));
+    }
 
     // 3) Escrita transacional + pos-verificacao (qualquer erro dispara rollback automatico bit-exact)
     let write_and_verify = || -> Result<(String, i32), String> {
@@ -528,19 +556,69 @@ fn apply_key_changes_inner(
                 .get()
                 .map_err(|e| format!("obter ligacao do pool: {e}"))?;
 
-            #[allow(unused_mut)]
-            let mut items = prepared_items;
-            #[cfg(test)]
-            if matches!(fault, FaultInjection::MidBatchInvalidId) {
-                if let Some(last) = items.last_mut() {
-                    last.id = "__nonexistent_fault_injection_id__".into();
-                }
-            }
+            // Transacao BEGIN IMMEDIATE: reler registos frescos de djmdContent e revalidar
+            // a guarda otimista antes de aplicar cada alteracao.
+            conn.immediate_transaction(|tx_conn| -> Result<(), TxError> {
+                #[allow(unused_variables)]
+                let total_reqs = requests.len();
+                for (idx, (req, meta)) in requests.iter().zip(applied_meta.iter()).enumerate() {
+                    let mut item = DjmdContent::find(tx_conn, &req.content_id)
+                        .map_err(|e| {
+                            TxError::Msg(format!(
+                                "reler faixa {} em BEGIN IMMEDIATE: {e}",
+                                req.content_id
+                            ))
+                        })?
+                        .ok_or_else(|| {
+                            TxError::Msg(format!(
+                                "faixa {} desapareceu de djmdContent antes da escrita",
+                                req.content_id
+                            ))
+                        })?;
 
-            // `ModelUpdate::update_all` executa o mesmo `DjmdContent::update` de `update_content`
-            // dentro de uma unica transacao SQLite (`conn.transaction`).
-            DjmdContent::update_all(&mut conn, items)
-                .map_err(|e| format!("transacao rbox DjmdContent::update_all falhou: {e}"))?;
+                    if item.service_id.unwrap_or(0) != 0 {
+                        return Err(TxError::Msg(format!(
+                            "faixa de streaming bloqueada em BEGIN IMMEDIATE (ServiceID != 0): {}",
+                            req.content_id
+                        )));
+                    }
+
+                    let actual_old_key_id = item.key_id.clone().unwrap_or_default();
+                    if actual_old_key_id != req.expected_old_key_id {
+                        return Err(TxError::Msg(format!(
+                            "guarda otimista falhou em BEGIN IMMEDIATE na faixa {}: KeyID esperado {:?}, atual {:?}",
+                            req.content_id, req.expected_old_key_id, actual_old_key_id
+                        )));
+                    }
+
+                    let new_tiu = increment_track_info_updated(item.track_info_updated.as_deref());
+                    if new_tiu != meta.new_track_info_updated {
+                        return Err(TxError::Msg(format!(
+                            "TrackInfoUpdated alterado concorrentemente na faixa {}: esperado {:?}, atual {:?}",
+                            req.content_id, meta.old_track_info_updated, item.track_info_updated
+                        )));
+                    }
+
+                    item.key_id = Some(meta.new_key_id.clone());
+                    item.track_info_updated = Some(new_tiu);
+
+                    #[cfg(test)]
+                    if matches!(fault, FaultInjection::MidBatchInvalidId) && idx + 1 == total_reqs {
+                        item.id = "__nonexistent_fault_injection_id__".into();
+                    }
+                    #[cfg(not(test))]
+                    let _ = idx;
+
+                    ModelUpdate::update(item, tx_conn).map_err(|e| {
+                        TxError::Msg(format!(
+                            "atualizacao rbox DjmdContent::update falhou na faixa {}: {e}",
+                            req.content_id
+                        ))
+                    })?;
+                }
+                Ok(())
+            })
+            .map_err(|e| format!("transacao BEGIN IMMEDIATE falhou: {e}"))?;
 
             drop(conn);
             drop(db);
@@ -572,7 +650,17 @@ fn apply_key_changes_inner(
             let post_usn = db
                 .get_local_usn()
                 .map_err(|e| format!("ler localUpdateCount pos-escrita: {e}"))?;
-            let expected_usn = pre_local_usn + (applied_meta.len() as i32);
+            let applied_len_i32 = i32::try_from(applied_meta.len()).map_err(|_| {
+                format!(
+                    "numero de faixas aplicadas excede limite i32: {}",
+                    applied_meta.len()
+                )
+            })?;
+            let expected_usn = pre_local_usn.checked_add(applied_len_i32).ok_or_else(|| {
+                format!(
+                    "overflow ao calcular localUpdateCount esperado ({pre_local_usn} + {applied_len_i32})"
+                )
+            })?;
             if post_usn != expected_usn {
                 return Err(format!(
                     "agentRegistry.localUpdateCount inesperado: esperado {expected_usn}, obtido {post_usn}"
@@ -620,7 +708,7 @@ fn apply_key_changes_inner(
             post_local_usn,
             used_single_transaction: true,
         }),
-        Err(cause) => match restore_backup(&backup.backup_dir, quarantine_root, "auto_rollback") {
+        Err(cause) => match restore_backup(&backup.backup_dir, db_path, quarantine_root, "auto_rollback") {
             Ok(report) => Err(LibraryError::WriteRolledBack {
                 cause,
                 backup_id: backup.manifest.backup_id,
@@ -948,8 +1036,13 @@ mod tests {
         }
 
         // Restauro manual via restore_backup repoe SHA-256 bit-exact original e quarentena a alterada
-        let report = restore_backup(Path::new(&outcome.backup_dir), &quarantine, "manual_restore")
-            .expect("restauro manual deve passar");
+        let report = restore_backup(
+            Path::new(&outcome.backup_dir),
+            &test_db,
+            &quarantine,
+            "manual_restore",
+        )
+        .expect("restauro manual deve passar");
         assert_eq!(report.restored_sha256, orig_sha);
         assert_eq!(sha256_file_hex(&test_db).unwrap(), orig_sha);
         let q_file = PathBuf::from(&report.quarantine_dir).join("master.db");
@@ -994,5 +1087,15 @@ mod tests {
             assert_eq!(integrity.cipher_error_count, 0);
             assert_eq!(integrity.quick_check, "ok");
         }
+    }
+
+    #[test]
+    fn increment_track_info_updated_saturates_instead_of_overflowing() {
+        assert_eq!(increment_track_info_updated(None), "1");
+        assert_eq!(increment_track_info_updated(Some("41")), "42");
+        assert_eq!(
+            increment_track_info_updated(Some(&u64::MAX.to_string())),
+            u64::MAX.to_string()
+        );
     }
 }

@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 use thiserror::Error;
 
 const PARTIAL_HASH_BYTES: u64 = 1024 * 1024; // 1 MiB inicio + 1 MiB fim
@@ -83,6 +83,7 @@ impl AppStore {
     }
 
     fn init(conn: Connection) -> Result<Self, StoreError> {
+        conn.busy_timeout(Duration::from_secs(5))?;
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA synchronous = NORMAL;
@@ -194,8 +195,18 @@ impl AppStore {
         let Some((fp, mid, pv, tonic, mode_s, camelot, conf, margin, top3_s, dur, ts)) = row else {
             return Ok(None);
         };
-        let mode = if mode_s == "M" { Mode::Major } else { Mode::Minor };
-        let Some(key) = CanonicalKey::new(tonic as u8, mode) else {
+        let Ok(tonic_u8) = u8::try_from(tonic) else {
+            return Ok(None);
+        };
+        if tonic_u8 >= 12 {
+            return Ok(None);
+        }
+        let mode = match mode_s.as_str() {
+            "M" => Mode::Major,
+            "m" => Mode::Minor,
+            _ => return Ok(None),
+        };
+        let Some(key) = CanonicalKey::new(tonic_u8, mode) else {
             return Ok(None);
         };
         let top3: Vec<TopKeyCandidate> = serde_json::from_str(&top3_s)?;
@@ -535,5 +546,39 @@ mod tests {
 
         assert!(store.has_newer_backup("bk-1", &rec1.created_at_utc).unwrap());
         assert!(!store.has_newer_backup("bk-2", &rec2.created_at_utc).unwrap());
+    }
+
+    #[test]
+    fn rejects_out_of_range_tonic_instead_of_truncating() {
+        let store = AppStore::open_in_memory().unwrap();
+        let insert_raw = |fp: &str, tonic: i64, mode: &str| {
+            store
+                .conn
+                .execute(
+                    "INSERT INTO analysis_cache
+                     (fingerprint, model_id, pipeline_version, canonical_tonic, canonical_mode,
+                      camelot, confidence, margin, top3_json, duration_s, analyzed_at_utc)
+                     VALUES (?1, 'm1', 'p1', ?2, ?3, '8B', 0.9, 0.5, '[]', 200.0, '2026-12-28T00:00:00Z')",
+                    params![fp, tonic, mode],
+                )
+                .unwrap();
+        };
+
+        // 256 truncava para 0 (C) com `tonic as u8`; tem de ser rejeitado
+        insert_raw("fp-256", 256, "M");
+        insert_raw("fp-neg", -1, "m");
+        insert_raw("fp-12", 12, "M");
+        insert_raw("fp-max", i64::MAX, "m");
+        insert_raw("fp-bad-mode", 0, "X");
+        insert_raw("fp-valid", 0, "M");
+
+        assert!(store.get_by_fingerprint("fp-256", "m1", "p1").unwrap().is_none());
+        assert!(store.get_by_fingerprint("fp-neg", "m1", "p1").unwrap().is_none());
+        assert!(store.get_by_fingerprint("fp-12", "m1", "p1").unwrap().is_none());
+        assert!(store.get_by_fingerprint("fp-max", "m1", "p1").unwrap().is_none());
+        assert!(store.get_by_fingerprint("fp-bad-mode", "m1", "p1").unwrap().is_none());
+
+        let valid = store.get_by_fingerprint("fp-valid", "m1", "p1").unwrap().unwrap();
+        assert_eq!(valid.key, CanonicalKey::new(0, Mode::Major).unwrap());
     }
 }

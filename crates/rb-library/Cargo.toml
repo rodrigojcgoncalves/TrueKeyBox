@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+diesel = { version = "2.3", features = ["sqlite"] }
 key-core = { path = "../key-core" }
 rbox = { version = "0.3.2", default-features = false, features = ["master-db", "bundled-vendored-openssl"] }
 safety = { path = "../safety" }
