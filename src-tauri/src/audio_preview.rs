@@ -63,13 +63,10 @@ pub fn compute_preview_start_pos(
 }
 
 enum AudioCommand {
-    Play {
+    ToggleTrack {
         track_id: String,
         path: PathBuf,
         start_ratio: f64,
-        reply: Sender<Result<PreviewStateEvent, String>>,
-    },
-    TogglePause {
         reply: Sender<Result<PreviewStateEvent, String>>,
     },
     Stop {
@@ -85,7 +82,6 @@ type StateEmitter = Arc<dyn Fn(PreviewStateEvent) + Send + Sync>;
 /// Motor de pre-escuta executado numa thread dedicada (no Windows, `OutputStream` / WASAPI nao e `Send`).
 pub struct AudioPreviewEngine {
     tx: Mutex<Option<Sender<AudioCommand>>>,
-    state: Arc<Mutex<PreviewStateEvent>>,
 }
 
 impl AudioPreviewEngine {
@@ -94,50 +90,22 @@ impl AudioPreviewEngine {
         F: Fn(PreviewStateEvent) + Send + Sync + 'static,
     {
         let emitter: StateEmitter = Arc::new(on_state);
-        let state = Arc::new(Mutex::new(PreviewStateEvent::stopped()));
-        let state_for_thread = Arc::clone(&state);
         let (tx, rx) = mpsc::channel::<AudioCommand>();
 
         let _ = thread::Builder::new()
             .name("truekeybox-audio-preview".into())
             .spawn(move || {
-                audio_worker_loop(rx, state_for_thread, emitter);
+                audio_worker_loop(rx, emitter);
             });
 
         Self {
             tx: Mutex::new(Some(tx)),
-            state,
         }
-    }
-
-    pub fn current_state(&self) -> PreviewStateEvent {
-        self.state
-            .lock()
-            .map(|s| s.clone())
-            .unwrap_or_else(|_| PreviewStateEvent::stopped())
     }
 
     /// Alterna pausa/retoma se `track_id` ja estiver ativo; caso contrario para a faixa atual e inicia a nova.
+    /// A decisao e avaliada atomicamente dentro da thread dedicada de audio (sem janela check-then-act).
     pub fn toggle_track(&self, track_id: String, path: PathBuf) -> Result<PreviewStateEvent, String> {
-        let cur = self.current_state();
-        if cur.track_id.as_deref() == Some(track_id.as_str())
-            && cur.status != PreviewStatus::Stopped
-        {
-            let res = self.send_toggle_pause()?;
-            if res.status != PreviewStatus::Stopped {
-                return Ok(res);
-            }
-            // Se a faixa terminou naturalmente no instante exato do clique, volta a tocar
-        }
-        self.send_play(track_id, path, DEFAULT_PREVIEW_START_RATIO)
-    }
-
-    fn send_play(
-        &self,
-        track_id: String,
-        path: PathBuf,
-        start_ratio: f64,
-    ) -> Result<PreviewStateEvent, String> {
         let tx = {
             let guard = self.tx.lock().map_err(|_| "lock poisoned")?;
             guard
@@ -146,32 +114,16 @@ impl AudioPreviewEngine {
                 .ok_or_else(|| "motor de pre-escuta indisponivel".to_string())?
         };
         let (reply_tx, reply_rx) = mpsc::channel();
-        tx.send(AudioCommand::Play {
+        tx.send(AudioCommand::ToggleTrack {
             track_id,
             path,
-            start_ratio,
+            start_ratio: DEFAULT_PREVIEW_START_RATIO,
             reply: reply_tx,
         })
         .map_err(|_| "thread de pre-escuta terminada".to_string())?;
         reply_rx
             .recv_timeout(COMMAND_REPLY_TIMEOUT)
-            .map_err(|_| "tempo limite excedido ao iniciar pre-escuta".to_string())?
-    }
-
-    fn send_toggle_pause(&self) -> Result<PreviewStateEvent, String> {
-        let tx = {
-            let guard = self.tx.lock().map_err(|_| "lock poisoned")?;
-            guard
-                .as_ref()
-                .cloned()
-                .ok_or_else(|| "motor de pre-escuta indisponivel".to_string())?
-        };
-        let (reply_tx, reply_rx) = mpsc::channel();
-        tx.send(AudioCommand::TogglePause { reply: reply_tx })
-            .map_err(|_| "thread de pre-escuta terminada".to_string())?;
-        reply_rx
-            .recv_timeout(COMMAND_REPLY_TIMEOUT)
-            .map_err(|_| "tempo limite excedido ao alternar pausa da pre-escuta".to_string())?
+            .map_err(|_| "tempo limite excedido ao controlar pre-escuta".to_string())?
     }
 
     /// Para a reproducao e aguarda libertacao imediata do `Sink` e do handle do ficheiro (sem deadlock).
@@ -225,22 +177,12 @@ impl Drop for AudioPreviewEngine {
 }
 
 fn update_and_emit(
-    shared_state: &Arc<Mutex<PreviewStateEvent>>,
+    last_state: &mut PreviewStateEvent,
     emitter: &StateEmitter,
     next: PreviewStateEvent,
 ) {
-    let changed = match shared_state.lock() {
-        Ok(mut guard) => {
-            if *guard != next {
-                *guard = next.clone();
-                true
-            } else {
-                false
-            }
-        }
-        Err(_) => true,
-    };
-    if changed {
+    if *last_state != next {
+        *last_state = next.clone();
         emitter(next);
     }
 }
@@ -276,24 +218,23 @@ fn open_decoder_with_seek(path: &Path, start_ratio: f64) -> Result<Decoder<File>
         .build()
         .map_err(|e| format!("nao foi possivel descodificar ficheiro de audio: {e}"))?;
 
-    if decoder.channels() > 0 && decoder.sample_rate() > 0 {
-        if let Some(seek_pos) = compute_preview_start_pos(decoder.total_duration(), start_ratio) {
-            // Se o formato nao suportar seek, cai de forma segura para 0s sem falhar nem entrar em panico
-            let _ = decoder.try_seek(seek_pos);
-        }
+    if decoder.channels() == 0 || decoder.sample_rate() == 0 {
+        return Err("ficheiro de audio invalido (0 canais ou sample rate 0)".into());
+    }
+
+    if let Some(seek_pos) = compute_preview_start_pos(decoder.total_duration(), start_ratio) {
+        // Se o formato nao suportar seek, cai de forma segura para 0s sem falhar nem entrar em panico
+        let _ = decoder.try_seek(seek_pos);
     }
 
     Ok(decoder)
 }
 
-fn audio_worker_loop(
-    rx: mpsc::Receiver<AudioCommand>,
-    shared_state: Arc<Mutex<PreviewStateEvent>>,
-    emitter: StateEmitter,
-) {
+fn audio_worker_loop(rx: mpsc::Receiver<AudioCommand>, emitter: StateEmitter) {
     let mut active_stream: Option<OutputStream> = None;
     let mut active_sink: Option<Sink> = None;
     let mut active_track_id: Option<String> = None;
+    let mut last_state = PreviewStateEvent::stopped();
 
     loop {
         let cmd = if active_sink.is_some() {
@@ -304,7 +245,7 @@ fn audio_worker_loop(
                     if finished {
                         teardown_playback(&mut active_stream, &mut active_sink);
                         active_track_id = None;
-                        update_and_emit(&shared_state, &emitter, PreviewStateEvent::stopped());
+                        update_and_emit(&mut last_state, &emitter, PreviewStateEvent::stopped());
                     }
                     continue;
                 }
@@ -318,12 +259,34 @@ fn audio_worker_loop(
         };
 
         match cmd {
-            AudioCommand::Play {
+            AudioCommand::ToggleTrack {
                 track_id,
                 path,
                 start_ratio,
                 reply,
             } => {
+                // Se a mesma faixa ja estiver ativa e ainda nao terminou, alterna pausa/retoma atomicamente
+                if active_track_id.as_deref() == Some(track_id.as_str()) {
+                    if let Some(sink) = active_sink.as_ref() {
+                        if !sink.empty() {
+                            let next_status = if sink.is_paused() {
+                                sink.play();
+                                PreviewStatus::Playing
+                            } else {
+                                sink.pause();
+                                PreviewStatus::Paused
+                            };
+                            let ev = PreviewStateEvent {
+                                track_id: active_track_id.clone(),
+                                status: next_status,
+                            };
+                            update_and_emit(&mut last_state, &emitter, ev.clone());
+                            let _ = reply.send(Ok(ev));
+                            continue;
+                        }
+                    }
+                }
+
                 // Destroi imediatamente qualquer Sink/Stream anterior para libertar o handle do ficheiro
                 teardown_playback(&mut active_stream, &mut active_sink);
                 active_track_id = None;
@@ -347,56 +310,27 @@ fn audio_worker_loop(
                             track_id: Some(track_id),
                             status: PreviewStatus::Playing,
                         };
-                        update_and_emit(&shared_state, &emitter, ev.clone());
+                        update_and_emit(&mut last_state, &emitter, ev.clone());
                         let _ = reply.send(Ok(ev));
                     }
                     Err(err) => {
-                        update_and_emit(&shared_state, &emitter, PreviewStateEvent::stopped());
+                        update_and_emit(&mut last_state, &emitter, PreviewStateEvent::stopped());
                         let _ = reply.send(Err(err));
                     }
                 }
-            }
-            AudioCommand::TogglePause { reply } => {
-                let Some(sink) = active_sink.as_ref() else {
-                    let ev = PreviewStateEvent::stopped();
-                    update_and_emit(&shared_state, &emitter, ev.clone());
-                    let _ = reply.send(Ok(ev));
-                    continue;
-                };
-                if sink.empty() {
-                    teardown_playback(&mut active_stream, &mut active_sink);
-                    active_track_id = None;
-                    let ev = PreviewStateEvent::stopped();
-                    update_and_emit(&shared_state, &emitter, ev.clone());
-                    let _ = reply.send(Ok(ev));
-                    continue;
-                }
-                let next_status = if sink.is_paused() {
-                    sink.play();
-                    PreviewStatus::Playing
-                } else {
-                    sink.pause();
-                    PreviewStatus::Paused
-                };
-                let ev = PreviewStateEvent {
-                    track_id: active_track_id.clone(),
-                    status: next_status,
-                };
-                update_and_emit(&shared_state, &emitter, ev.clone());
-                let _ = reply.send(Ok(ev));
             }
             AudioCommand::Stop { reply } => {
                 teardown_playback(&mut active_stream, &mut active_sink);
                 active_track_id = None;
                 let ev = PreviewStateEvent::stopped();
-                update_and_emit(&shared_state, &emitter, ev.clone());
+                update_and_emit(&mut last_state, &emitter, ev.clone());
                 if let Some(reply_tx) = reply {
                     let _ = reply_tx.send(ev);
                 }
             }
             AudioCommand::Shutdown { reply } => {
                 teardown_playback(&mut active_stream, &mut active_sink);
-                update_and_emit(&shared_state, &emitter, PreviewStateEvent::stopped());
+                update_and_emit(&mut last_state, &emitter, PreviewStateEvent::stopped());
                 if let Some(reply_tx) = reply {
                     let _ = reply_tx.send(());
                 }
@@ -455,12 +389,10 @@ mod tests {
 
         // Stop idempotente em estado idle nao bloqueia
         assert_eq!(engine.stop_sync(), PreviewStateEvent::stopped());
-        assert_eq!(engine.current_state(), PreviewStateEvent::stopped());
 
         // Tentativa de reproduzir ficheiro inexistente falha limpo sem matar a thread
         let err = engine.toggle_track("missing-track".into(), PathBuf::from(r"C:\nonexistent_audio_12345.wav"));
         assert!(err.is_err());
-        assert_eq!(engine.current_state(), PreviewStateEvent::stopped());
 
         // Stop apos erro e shutdown duplo nao causam deadlock
         assert_eq!(engine.stop_sync(), PreviewStateEvent::stopped());

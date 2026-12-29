@@ -352,7 +352,10 @@ pub fn should_preselect(input: &PreselectInput) -> bool {
     if input.service_id != 0 || input.has_error || !input.has_target_key_id {
         return false;
     }
-    if input.confidence < input.threshold {
+    if !input.confidence.is_finite()
+        || !input.threshold.is_finite()
+        || input.confidence < input.threshold
+    {
         return false;
     }
     match input.current {
@@ -571,6 +574,12 @@ mod tests {
         // Faixa sem key atual: desmarcada por omissao, selecionavel se opt-in
         assert!(!should_preselect(&PreselectInput { current: None, ..base }));
         assert!(should_preselect(&PreselectInput { current: None, allow_empty_current: true, ..base }));
+        // Valores nao finitos (NaN / Infinity) devem falhar fechado
+        assert!(!should_preselect(&PreselectInput { confidence: f32::NAN, ..base }));
+        assert!(!should_preselect(&PreselectInput { threshold: f32::NAN, ..base }));
+        assert!(!should_preselect(&PreselectInput { confidence: f32::INFINITY, ..base }));
+        assert!(!should_preselect(&PreselectInput { threshold: f32::INFINITY, ..base }));
+        assert!(!should_preselect(&PreselectInput { confidence: f32::NEG_INFINITY, ..base }));
     }
 
     #[test]

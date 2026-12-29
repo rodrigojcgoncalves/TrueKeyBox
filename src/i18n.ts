@@ -222,6 +222,9 @@ export interface Strings {
     subsequentWarningTitle: string;
     subsequentWarningBodyBeforeCode: string;
     subsequentWarningBodyAfterCode: string;
+    subsequentUnverifiedTitle: string;
+    subsequentUnverifiedBodyBeforeCode: string;
+    subsequentUnverifiedBodyAfterCode: string;
     quarantineNoteBeforeCode: string;
     quarantineNoteAfterCode: string;
     back: string;
@@ -491,6 +494,10 @@ export const STRINGS: Record<Language, Strings> = {
       subsequentWarningBodyBeforeCode: " restoring this backup replaces the entire ",
       subsequentWarningBodyAfterCode:
         " file and overwrites any edits made afterwards in Rekordbox (new cues, playlists, or imported tracks). The current version is moved to quarantine before restoring.",
+      subsequentUnverifiedTitle: "Could not verify subsequent changes in master.db:",
+      subsequentUnverifiedBodyBeforeCode: " assume later edits may exist — restoring replaces the entire ",
+      subsequentUnverifiedBodyAfterCode:
+        " file and overwrites any changes made afterwards in Rekordbox (your current version is kept in quarantine).",
       quarantineNoteBeforeCode: "Your current ",
       quarantineNoteAfterCode:
         " will be preserved in quarantine before restoring the backup and verifying SHA-256 and SQLCipher integrity.",
@@ -760,6 +767,11 @@ export const STRINGS: Record<Language, Strings> = {
       subsequentWarningBodyBeforeCode: " restaurar este backup repõe o ficheiro ",
       subsequentWarningBodyAfterCode:
         " inteiro e substitui edições feitas depois no Rekordbox (novos cues, playlists ou faixas importadas). A versão atual é movida para quarentena antes do restauro.",
+      subsequentUnverifiedTitle: "Não foi possível verificar alterações posteriores na master.db:",
+      subsequentUnverifiedBodyBeforeCode:
+        " assume que podem existir edições recentes — restaurar repõe o ficheiro ",
+      subsequentUnverifiedBodyAfterCode:
+        " inteiro e substitui alterações feitas depois no Rekordbox (a versão atual fica guardada em quarentena).",
       quarantineNoteBeforeCode: "A ",
       quarantineNoteAfterCode:
         " atual será preservada em quarentena antes de repor o backup e validar SHA-256 e integridade SQLCipher.",

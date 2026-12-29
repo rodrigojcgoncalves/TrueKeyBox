@@ -12,14 +12,15 @@ use rb_library::{
     RekordboxLibrary,
 };
 use safety::{
-    check_rekordbox_status as safety_check_rb, has_nonempty_wal, read_backup_manifest,
-    restore_backup as safety_restore_backup, sha256_file_hex as safety_sha256_file,
-    strip_windows_verbatim_prefix, validate_backup_id, RekordboxStatus, RestoreReport,
+    check_rekordbox_status as safety_check_rb, has_nonempty_wal, paths_match_canonical,
+    read_backup_manifest, restore_backup as safety_restore_backup,
+    sha256_file_hex as safety_sha256_file, strip_windows_verbatim_prefix, validate_backup_id,
+    RekordboxStatus, RestoreReport,
 };
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -31,21 +32,13 @@ enum ActiveOperation {
     Analysis = 1,
     Write = 2,
     Restore = 3,
+    Closing = 4,
 }
 
 impl ActiveOperation {
-    fn from_u8(v: u8) -> Self {
-        match v {
-            1 => Self::Analysis,
-            2 => Self::Write,
-            3 => Self::Restore,
-            _ => Self::Idle,
-        }
-    }
-
     fn as_event_str(self) -> Option<&'static str> {
         match self {
-            Self::Idle => None,
+            Self::Idle | Self::Closing => None,
             Self::Analysis => Some("analysis"),
             Self::Write => Some("write"),
             Self::Restore => Some("restore"),
@@ -53,42 +46,138 @@ impl ActiveOperation {
     }
 }
 
-#[derive(Clone)]
-struct OperationState(Arc<AtomicU8>);
-
-impl Default for OperationState {
-    fn default() -> Self {
-        Self(Arc::new(AtomicU8::new(ActiveOperation::Idle as u8)))
-    }
+struct OperationInner {
+    op: ActiveOperation,
+    active_loads: usize,
+    op_finished_while_closing: bool,
 }
 
-impl OperationState {
-    fn current(&self) -> ActiveOperation {
-        ActiveOperation::from_u8(self.0.load(Ordering::SeqCst))
-    }
-
-    fn is_busy(&self) -> bool {
-        self.current() != ActiveOperation::Idle
-    }
-
-    fn try_acquire(&self, op: ActiveOperation) -> Result<OperationGuard, ActiveOperation> {
-        match self.0.compare_exchange(
-            ActiveOperation::Idle as u8,
-            op as u8,
-            Ordering::SeqCst,
-            Ordering::SeqCst,
-        ) {
-            Ok(_) => Ok(OperationGuard(Arc::clone(&self.0))),
-            Err(actual) => Err(ActiveOperation::from_u8(actual)),
+impl Default for OperationInner {
+    fn default() -> Self {
+        Self {
+            op: ActiveOperation::Idle,
+            active_loads: 0,
+            op_finished_while_closing: false,
         }
     }
 }
 
-struct OperationGuard(Arc<AtomicU8>);
+#[derive(Clone, Default)]
+struct OperationState(Arc<Mutex<OperationInner>>);
+
+impl OperationState {
+    fn current(&self) -> ActiveOperation {
+        self.0
+            .lock()
+            .map(|g| g.op)
+            .unwrap_or(ActiveOperation::Idle)
+    }
+
+    fn try_acquire(&self, op: ActiveOperation) -> Result<OperationGuard, ActiveOperation> {
+        let mut guard = self.0.lock().map_err(|_| ActiveOperation::Closing)?;
+        if guard.op != ActiveOperation::Idle || guard.active_loads > 0 {
+            return Err(guard.op);
+        }
+        guard.op = op;
+        guard.op_finished_while_closing = false;
+        Ok(OperationGuard {
+            state: Arc::clone(&self.0),
+            op,
+        })
+    }
+
+    /// Adquire permissao de leitura da biblioteca (serializada contra Write/Restore/Analysis/Closing,
+    /// mas compativel com chamadas simultaneas de carregamento como React StrictMode double-mount).
+    fn try_acquire_load(&self) -> Result<LoadGuard, ActiveOperation> {
+        let mut guard = self.0.lock().map_err(|_| ActiveOperation::Closing)?;
+        if guard.op != ActiveOperation::Idle {
+            return Err(guard.op);
+        }
+        guard.active_loads = guard.active_loads.saturating_add(1);
+        Ok(LoadGuard {
+            state: Arc::clone(&self.0),
+        })
+    }
+
+    /// Transita atomicamente de `Idle` ou `Analysis` para `Closing`, bloqueando novas operacoes
+    /// `Write`/`Restore` durante o encerramento. Nunca interrompe `Write` nem `Restore`.
+    fn try_begin_close(&self, allow_analysis: bool) -> Result<ClosingGuard, ActiveOperation> {
+        let mut guard = self.0.lock().map_err(|_| ActiveOperation::Closing)?;
+        let allowed = match guard.op {
+            ActiveOperation::Idle => true,
+            ActiveOperation::Analysis => allow_analysis,
+            ActiveOperation::Write | ActiveOperation::Restore | ActiveOperation::Closing => false,
+        };
+        if !allowed {
+            return Err(guard.op);
+        }
+        let prev_op = guard.op;
+        guard.op = ActiveOperation::Closing;
+        guard.op_finished_while_closing = false;
+        Ok(ClosingGuard {
+            state: Arc::clone(&self.0),
+            prev_op,
+            committed: false,
+        })
+    }
+}
+
+struct OperationGuard {
+    state: Arc<Mutex<OperationInner>>,
+    op: ActiveOperation,
+}
 
 impl Drop for OperationGuard {
     fn drop(&mut self) {
-        self.0.store(ActiveOperation::Idle as u8, Ordering::SeqCst);
+        if let Ok(mut guard) = self.state.lock() {
+            if guard.op == self.op {
+                guard.op = ActiveOperation::Idle;
+            } else if guard.op == ActiveOperation::Closing {
+                guard.op_finished_while_closing = true;
+            }
+        }
+    }
+}
+
+struct LoadGuard {
+    state: Arc<Mutex<OperationInner>>,
+}
+
+impl Drop for LoadGuard {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.state.lock() {
+            guard.active_loads = guard.active_loads.saturating_sub(1);
+        }
+    }
+}
+
+struct ClosingGuard {
+    state: Arc<Mutex<OperationInner>>,
+    prev_op: ActiveOperation,
+    committed: bool,
+}
+
+impl ClosingGuard {
+    fn commit(mut self) {
+        self.committed = true;
+    }
+}
+
+impl Drop for ClosingGuard {
+    fn drop(&mut self) {
+        if self.committed {
+            return;
+        }
+        if let Ok(mut guard) = self.state.lock() {
+            if guard.op == ActiveOperation::Closing {
+                guard.op = if guard.op_finished_while_closing {
+                    ActiveOperation::Idle
+                } else {
+                    self.prev_op
+                };
+                guard.op_finished_while_closing = false;
+            }
+        }
     }
 }
 
@@ -96,6 +185,7 @@ impl Drop for OperationGuard {
 struct AppState {
     library: Mutex<Option<LibrarySnapshot>>,
     track_paths: Mutex<HashMap<String, PathBuf>>,
+    library_commit_lock: Mutex<()>,
     cancel_flag: Arc<AtomicBool>,
     active_op: OperationState,
     preview: Mutex<Option<Arc<AudioPreviewEngine>>>,
@@ -115,12 +205,6 @@ impl AppState {
 
     fn preview_engine(&self) -> Option<Arc<AudioPreviewEngine>> {
         self.preview.lock().ok().and_then(|guard| guard.clone())
-    }
-
-    fn stop_preview(&self) -> PreviewStateEvent {
-        self.preview_engine()
-            .map(|engine| engine.stop_sync())
-            .unwrap_or_else(PreviewStateEvent::stopped)
     }
 
     fn shutdown_preview(&self) {
@@ -437,19 +521,20 @@ fn reveal_in_os(target: &ExplorerTarget) -> Result<(), String> {
     const RPC_E_CHANGED_MODE: i32 = 0x80010106u32 as i32;
     const SW_SHOWNORMAL: i32 = 1;
 
+    // Inicializa COM STA antes de qualquer chamada Windows Shell (tanto SelectFile como ShellExecuteW)
+    let hr = unsafe {
+        CoInitializeEx(null(), COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)
+    };
+    let _com_guard = if hr >= 0 {
+        ComGuard(true)
+    } else if hr == RPC_E_CHANGED_MODE {
+        ComGuard(false)
+    } else {
+        return Err(format!("falha ao inicializar COM (HRESULT 0x{:08x})", hr as u32));
+    };
+
     match target {
         ExplorerTarget::SelectFile(file_path) => {
-            let hr = unsafe {
-                CoInitializeEx(null(), COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)
-            };
-            let _com_guard = if hr >= 0 {
-                ComGuard(true)
-            } else if hr == RPC_E_CHANGED_MODE {
-                ComGuard(false)
-            } else {
-                return Err(format!("falha ao inicializar COM (HRESULT 0x{:08x})", hr as u32));
-            };
-
             let win_path = to_windows_shell_path(file_path);
             let wide: Vec<u16> = OsStr::new(&win_path).encode_wide().chain(Some(0)).collect();
             let pidl = unsafe { ILCreateFromPathW(wide.as_ptr()) };
@@ -513,20 +598,23 @@ async fn reveal_track_in_explorer(
     .map_err(|e| format!("erro ao abrir Explorador: {e}"))?
 }
 
-fn authorize_cancel_and_close(state: &AppState) -> Result<(), String> {
-    match state.active_op.current() {
-        ActiveOperation::Analysis => {
-            state.cancel_flag.store(true, Ordering::SeqCst);
-            Ok(())
+fn authorize_cancel_and_close(state: &AppState) -> Result<ClosingGuard, String> {
+    let closing_guard = state.active_op.try_begin_close(true).map_err(|op| match op {
+        ActiveOperation::Write => {
+            "nao e possivel fechar enquanto existe uma escrita em curso na master.db".to_string()
         }
-        ActiveOperation::Idle => Ok(()),
-        ActiveOperation::Write => Err(
-            "nao e possivel fechar enquanto existe uma escrita em curso na master.db".into(),
-        ),
-        ActiveOperation::Restore => Err(
-            "nao e possivel fechar enquanto existe um restauro em curso na master.db".into(),
-        ),
+        ActiveOperation::Restore => {
+            "nao e possivel fechar enquanto existe um restauro em curso na master.db".to_string()
+        }
+        ActiveOperation::Closing => "encerramento ja em curso".to_string(),
+        ActiveOperation::Idle | ActiveOperation::Analysis => {
+            "nao foi possivel iniciar encerramento".to_string()
+        }
+    })?;
+    if closing_guard.prev_op == ActiveOperation::Analysis {
+        state.cancel_flag.store(true, Ordering::SeqCst);
     }
+    Ok(closing_guard)
 }
 
 fn resolve_preview_track(state: &AppState, track_id: &str) -> Result<PathBuf, String> {
@@ -568,11 +656,13 @@ fn confirm_cancel_and_close(
     window: tauri::Window,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    authorize_cancel_and_close(&state)?;
+    let closing_guard = authorize_cancel_and_close(&state)?;
     state.shutdown_preview();
     window
         .destroy()
-        .map_err(|e| format!("falha ao encerrar janela: {e}"))
+        .map_err(|e| format!("falha ao encerrar janela: {e}"))?;
+    closing_guard.commit();
+    Ok(())
 }
 
 #[tauri::command]
@@ -633,6 +723,7 @@ async fn get_backup_details(
     backup_id: String,
 ) -> Result<BackupDetails, String> {
     validate_backup_id(&backup_id).map_err(|e| e.to_string())?;
+    let expected_db_path = resolve_active_db_path(&state)?;
     let store_path = app_store_path(&app)?;
     let backups_root = backups_root_path(&app)?;
     // Fallback de titulos para manifestos legados da Etapa 2 sem campo `title`
@@ -665,13 +756,19 @@ async fn get_backup_details(
             .clone()
             .or_else(|| record.post_write_sha256.clone());
 
-        let db_path = PathBuf::from(&manifest.source_db_path);
-        let hash_differs = match post_write_sha.as_deref() {
-            Some(expected) => match safety_sha256_file(&db_path) {
-                Ok(current) => current != expected || has_nonempty_wal(&db_path),
-                Err(_) => true,
-            },
-            None => true,
+        let source_matches_active =
+            paths_match_canonical(Path::new(&manifest.source_db_path), &expected_db_path)
+                .unwrap_or(false);
+        let hash_differs = if !source_matches_active {
+            true
+        } else {
+            match post_write_sha.as_deref() {
+                Some(expected) => match safety_sha256_file(&expected_db_path) {
+                    Ok(current) => current != expected || has_nonempty_wal(&expected_db_path),
+                    Err(_) => true,
+                },
+                None => true,
+            }
         };
 
         let changes = manifest
@@ -720,9 +817,7 @@ async fn apply_key_changes(
         .try_acquire(ActiveOperation::Write)
         .map_err(|_| "ja existe uma operacao de analise, escrita ou restauro em curso".to_string())?;
 
-    // Garante libertacao imediata de qualquer handle de ficheiro de audio aberto antes de escrever
-    state.stop_preview();
-
+    let preview = state.preview_engine();
     let db_path = resolve_active_db_path(&state)?;
     let backups_root = backups_root_path(&app)?;
     let quarantine_root = quarantine_root_path(&app)?;
@@ -732,6 +827,10 @@ async fn apply_key_changes(
 
     tauri::async_runtime::spawn_blocking(move || -> Result<ApplyOutcome, String> {
         let _running_guard = running_guard;
+        // Garante libertacao imediata de qualquer handle de ficheiro de audio antes de escrever
+        if let Some(engine) = preview {
+            engine.stop_sync();
+        }
         let store = AppStore::open(&store_path).map_err(|e| e.to_string())?;
         let db_path_str = db_path.display().to_string();
 
@@ -842,9 +941,7 @@ async fn restore_backup(
         .try_acquire(ActiveOperation::Restore)
         .map_err(|_| "ja existe uma operacao em curso".to_string())?;
 
-    // Garante libertacao imediata de qualquer handle de ficheiro de audio aberto antes do restauro
-    state.stop_preview();
-
+    let preview = state.preview_engine();
     validate_backup_id(&backup_id).map_err(|e| e.to_string())?;
     let expected_db_path = resolve_active_db_path(&state)?;
     let store_path = app_store_path(&app)?;
@@ -854,6 +951,10 @@ async fn restore_backup(
 
     tauri::async_runtime::spawn_blocking(move || -> Result<RestoreReport, String> {
         let _running_guard = running_guard;
+        // Garante libertacao imediata de qualquer handle de ficheiro de audio antes do restauro
+        if let Some(engine) = preview {
+            engine.stop_sync();
+        }
         let store = AppStore::open(&store_path).map_err(|e| e.to_string())?;
         let record = store
             .get_backup(&backup_id)
@@ -893,29 +994,31 @@ async fn restore_backup(
 
 #[tauri::command]
 async fn load_library(state: State<'_, AppState>) -> Result<LibrarySnapshot, String> {
-    if state.active_op.is_busy() {
-        return Err("ja existe uma operacao de analise, escrita ou restauro em curso".into());
-    }
-    state.stop_preview();
-    let active_op = state.active_op.clone();
-    let snapshot = tauri::async_runtime::spawn_blocking(move || -> Result<LibrarySnapshot, String> {
-        if active_op.is_busy() {
-            return Err("ja existe uma operacao de analise, escrita ou restauro em curso".into());
-        }
-        RekordboxLibrary::load_default().map_err(|e| e.to_string())
-    })
-    .await
-    .map_err(|e| format!("erro thread carregamento biblioteca: {e}"))??;
+    let load_guard = state
+        .active_op
+        .try_acquire_load()
+        .map_err(|_| "ja existe uma operacao de analise, escrita ou restauro em curso".to_string())?;
+    let preview = state.preview_engine();
 
-    if state.active_op.is_busy() {
-        return Err("ja existe uma operacao de analise, escrita ou restauro em curso".into());
-    }
+    let (snapshot, _load_guard) =
+        tauri::async_runtime::spawn_blocking(move || -> Result<(LibrarySnapshot, LoadGuard), String> {
+            let guard = load_guard;
+            if let Some(engine) = preview {
+                engine.stop_sync();
+            }
+            let snap = RekordboxLibrary::load_default().map_err(|e| e.to_string())?;
+            Ok((snap, guard))
+        })
+        .await
+        .map_err(|e| format!("erro thread carregamento biblioteca: {e}"))??;
+
     let paths_map: HashMap<String, PathBuf> = snapshot
         .tracks
         .iter()
         .filter(|t| !t.folder_path.trim().is_empty())
         .map(|t| (t.id.clone(), PathBuf::from(&t.folder_path)))
         .collect();
+    let _commit_guard = state.library_commit_lock.lock().map_err(|_| "lock poisoned")?;
     *state.track_paths.lock().map_err(|_| "lock poisoned")? = paths_map;
     *state.library.lock().map_err(|_| "lock poisoned")? = Some(snapshot.clone());
     Ok(snapshot)
@@ -1223,17 +1326,24 @@ pub fn run() {
             match event {
                 tauri::WindowEvent::CloseRequested { api, .. } => {
                     let state = window.state::<AppState>();
-                    if let Some(op_name) = state.active_op.current().as_event_str() {
-                        api.prevent_close();
-                        if let Err(err) =
-                            window.emit("app:close-blocked", CloseBlockedEvent { operation: op_name })
-                        {
-                            eprintln!(
-                                "[TrueKeyBox] aviso: falha ao emitir evento app:close-blocked: {err}"
-                            );
+                    match state.active_op.try_begin_close(false) {
+                        Ok(closing_guard) => {
+                            state.shutdown_preview();
+                            closing_guard.commit();
                         }
-                    } else {
-                        state.shutdown_preview();
+                        Err(op) => {
+                            if let Some(op_name) = op.as_event_str() {
+                                api.prevent_close();
+                                if let Err(err) = window.emit(
+                                    "app:close-blocked",
+                                    CloseBlockedEvent { operation: op_name },
+                                ) {
+                                    eprintln!(
+                                        "[TrueKeyBox] aviso: falha ao emitir evento app:close-blocked: {err}"
+                                    );
+                                }
+                            }
+                        }
                     }
                 }
                 tauri::WindowEvent::Destroyed => {
@@ -1372,13 +1482,30 @@ mod tests {
     fn confirm_cancel_and_close_guard_blocks_write_and_restore_only_cancels_analysis() {
         let state = AppState::default();
 
-        // Idle -> permitido
-        assert!(authorize_cancel_and_close(&state).is_ok());
+        // Idle -> permitido e transita para Closing (bloqueando novos Write/Restore ate drop)
+        {
+            let closing = authorize_cancel_and_close(&state).unwrap();
+            assert_eq!(state.active_op.current(), ActiveOperation::Closing);
+            assert!(state.active_op.try_acquire(ActiveOperation::Write).is_err());
+            assert!(state.active_op.try_acquire(ActiveOperation::Restore).is_err());
+            assert!(state.active_op.try_acquire_load().is_err());
+            drop(closing);
+        }
+        assert_eq!(state.active_op.current(), ActiveOperation::Idle);
+
+        // Load bloqueia Write/Restore/Analysis mas permite loads concorrentes (StrictMode)
+        {
+            let _load1 = state.active_op.try_acquire_load().unwrap();
+            let _load2 = state.active_op.try_acquire_load().unwrap();
+            assert!(state.active_op.try_acquire(ActiveOperation::Write).is_err());
+            assert!(state.active_op.try_acquire(ActiveOperation::Restore).is_err());
+        }
 
         // Write -> recusado e nao mexe em cancel_flag
         {
             let _guard = state.active_op.try_acquire(ActiveOperation::Write).unwrap();
             assert!(state.active_op.try_acquire(ActiveOperation::Analysis).is_err());
+            assert!(state.active_op.try_acquire_load().is_err());
             assert!(authorize_cancel_and_close(&state).is_err());
             assert!(!state.cancel_flag.load(Ordering::SeqCst));
         }
@@ -1391,13 +1518,22 @@ mod tests {
             assert!(!state.cancel_flag.load(Ordering::SeqCst));
         }
 
-        // Analysis -> permitido e ativa cancel_flag
+        // Analysis -> permitido, ativa cancel_flag, entra em Closing e impede Write/Restore mesmo se Analysis terminar
         {
-            let _guard = state.active_op.try_acquire(ActiveOperation::Analysis).unwrap();
-            assert!(authorize_cancel_and_close(&state).is_ok());
+            let analysis_guard = state.active_op.try_acquire(ActiveOperation::Analysis).unwrap();
+            let closing = authorize_cancel_and_close(&state).unwrap();
             assert!(state.cancel_flag.load(Ordering::SeqCst));
+            assert_eq!(state.active_op.current(), ActiveOperation::Closing);
+            drop(analysis_guard);
+            // Mesmo apos Analysis terminar, estado continua Closing bloqueando Write/Restore
+            assert_eq!(state.active_op.current(), ActiveOperation::Closing);
+            assert!(state.active_op.try_acquire(ActiveOperation::Write).is_err());
+            assert!(state.active_op.try_acquire(ActiveOperation::Restore).is_err());
+            closing.commit();
         }
-        assert_eq!(state.active_op.current(), ActiveOperation::Idle);
+        assert_eq!(state.active_op.current(), ActiveOperation::Closing);
+        assert!(state.active_op.try_acquire(ActiveOperation::Write).is_err());
+        assert!(state.active_op.try_acquire(ActiveOperation::Restore).is_err());
     }
 
     #[test]
@@ -1425,8 +1561,11 @@ mod tests {
         );
 
         // Stop e shutdown antes de operacoes criticas concluem sem deadlock
-        assert_eq!(state.stop_preview(), PreviewStateEvent::stopped());
+        assert_eq!(
+            state.preview_engine().unwrap().stop_sync(),
+            PreviewStateEvent::stopped()
+        );
         state.shutdown_preview();
-        assert_eq!(state.stop_preview(), PreviewStateEvent::stopped());
+        assert!(state.preview_engine().is_none());
     }
 }

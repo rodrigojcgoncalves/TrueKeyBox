@@ -32,6 +32,8 @@ pub const MIN_SAMPLE_RATE: u32 = 8_000;
 pub const MAX_SAMPLE_RATE: u32 = 384_000;
 /// Limite seguro de amostras apos reamostragem (3 horas a 22.05 kHz).
 pub const MAX_RESAMPLED_SAMPLES: usize = 3 * 3600 * TARGET_SR;
+/// Teto absoluto de amostras descodificadas antes da reamostragem (~2 GiB em f32).
+pub const MAX_DECODED_SAMPLES_ABS: usize = 512 * 1024 * 1024;
 pub const WIN_SAMPLES: usize = 30 * TARGET_SR;
 pub const STEP_SAMPLES: usize = 15 * TARGET_SR;
 pub const MIN_WIN_SAMPLES: usize = 5 * TARGET_SR;
@@ -191,8 +193,12 @@ pub fn aggregate_weighted_windows(window_probs: &[[f32; 24]]) -> Option<KeyPredi
     })
 }
 
-/// Descodifica WAV/AIFF/FLAC/MP3 via Symphonia e faz downmix para mono f32.
-pub fn decode_to_mono_f32(path: &Path) -> Result<(Vec<f32>, u32), AnalysisError> {
+/// Descodifica WAV/AIFF/FLAC/MP3 via Symphonia e faz downmix para mono f32,
+/// validando taxa de amostragem, teto seguro de memoria e cancelamento cooperativo.
+pub fn decode_to_mono_f32(path: &Path, cancel: &AtomicBool) -> Result<(Vec<f32>, u32), AnalysisError> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(AnalysisError::Cancelled);
+    }
     let file = File::open(path)?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
 
@@ -214,6 +220,16 @@ pub fn decode_to_mono_f32(path: &Path) -> Result<(Vec<f32>, u32), AnalysisError>
         .codec_params
         .sample_rate
         .ok_or_else(|| AnalysisError::Decode("sample rate desconhecido".into()))?;
+    if !(MIN_SAMPLE_RATE..=MAX_SAMPLE_RATE).contains(&sample_rate) {
+        return Err(AnalysisError::Resample(format!(
+            "sample rate fora do intervalo suportado ({MIN_SAMPLE_RATE}..={MAX_SAMPLE_RATE} Hz): {sample_rate} Hz"
+        )));
+    }
+
+    let max_decoded_samples = (((MAX_RESAMPLED_SAMPLES as f64)
+        * (sample_rate as f64 / TARGET_SR as f64))
+        .ceil() as usize)
+        .min(MAX_DECODED_SAMPLES_ABS);
 
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
@@ -223,6 +239,9 @@ pub fn decode_to_mono_f32(path: &Path) -> Result<(Vec<f32>, u32), AnalysisError>
     let mut sample_buf: Option<SampleBuffer<f32>> = None;
 
     loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(AnalysisError::Cancelled);
+        }
         let packet = match format.next_packet() {
             Ok(p) => p,
             Err(SymphoniaError::IoError(ref e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
@@ -250,6 +269,14 @@ pub fn decode_to_mono_f32(path: &Path) -> Result<(Vec<f32>, u32), AnalysisError>
         let Some(needed) = frames.checked_mul(channels) else {
             continue;
         };
+        let next_len = mono.len().checked_add(frames).ok_or_else(|| {
+            AnalysisError::Decode("audio descodificado excede limite seguro de memoria".into())
+        })?;
+        if next_len > max_decoded_samples {
+            return Err(AnalysisError::Decode(format!(
+                "audio descodificado excede o limite maximo seguro ({max_decoded_samples} amostras)"
+            )));
+        }
         let buf = sample_buf.get_or_insert_with(|| SampleBuffer::<f32>::new(decoded.capacity() as u64, spec));
         if buf.capacity() < needed {
             *buf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
@@ -259,7 +286,9 @@ pub fn decode_to_mono_f32(path: &Path) -> Result<(Vec<f32>, u32), AnalysisError>
         if interleaved.len() < needed {
             continue;
         }
-        mono.reserve(frames);
+        mono.try_reserve(frames).map_err(|e| {
+            AnalysisError::Decode(format!("falha ao alocar buffer de descodificacao: {e}"))
+        })?;
         if channels == 1 {
             mono.extend_from_slice(&interleaved[..frames]);
         } else {
@@ -487,7 +516,7 @@ impl SkeyEngine {
             return Err(AnalysisError::Cancelled);
         }
         let mut session = self.build_session()?;
-        let (mono, sr) = decode_to_mono_f32(path)?;
+        let (mono, sr) = decode_to_mono_f32(path, cancel)?;
         if cancel.load(Ordering::Relaxed) {
             return Err(AnalysisError::Cancelled);
         }
@@ -532,7 +561,7 @@ impl SkeyEngine {
                         return;
                     }
                     let result = match sess_res {
-                        Ok(session) => decode_to_mono_f32(&item.path)
+                        Ok(session) => decode_to_mono_f32(&item.path, cancel)
                             .and_then(|(mono, sr)| {
                                 if cancel.load(Ordering::Relaxed) {
                                     return Err(AnalysisError::Cancelled);
@@ -607,7 +636,8 @@ mod tests {
     fn decode_returns_structured_error_on_corrupt_file_without_panic() {
         let p = std::env::temp_dir().join(format!("truekeybox-corrupt-{}.wav", std::process::id()));
         std::fs::write(&p, b"not a valid audio file at all").unwrap();
-        let res = decode_to_mono_f32(&p);
+        let cancel = AtomicBool::new(false);
+        let res = decode_to_mono_f32(&p, &cancel);
         let _ = std::fs::remove_file(&p);
         assert!(matches!(res, Err(AnalysisError::Decode(_))));
     }

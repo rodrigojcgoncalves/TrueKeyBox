@@ -270,6 +270,11 @@ fn normalize_path_str(p: &Path) -> Result<String, SafetyError> {
         .to_ascii_lowercase())
 }
 
+/// Compara dois caminhos apos canonicalizacao segura e normalizacao do prefixo verbatim `\\?\`.
+pub fn paths_match_canonical(a: &Path, b: &Path) -> Result<bool, SafetyError> {
+    Ok(normalize_path_str(a)? == normalize_path_str(b)?)
+}
+
 /// Garante que a pasta de backups/quarentena nunca fica dentro da pasta do Rekordbox nem da `master.db`.
 pub fn validate_isolated_dir(dir: &Path, source_db: &Path) -> Result<(), SafetyError> {
     let norm_dir = normalize_path_str(dir)?;
@@ -681,18 +686,16 @@ impl Drop for RestoreRollbackGuard {
         for staged in &self.staged_files {
             let _ = fs::remove_file(staged);
         }
-        if !self.quarantined_files.is_empty() {
-            for placed in &self.placed_files {
-                let _ = fs::remove_file(placed);
+        for placed in &self.placed_files {
+            let _ = fs::remove_file(placed);
+        }
+        for (orig_path, q_path) in &self.quarantined_files {
+            if q_path.is_file() {
+                let _ = move_back_from_quarantine(q_path, orig_path);
             }
-            for (orig_path, q_path) in &self.quarantined_files {
-                if q_path.is_file() {
-                    let _ = move_back_from_quarantine(q_path, orig_path);
-                }
-            }
-            if let Some(q_dir) = &self.quarantine_dir {
-                let _ = fs::remove_dir(q_dir);
-            }
+        }
+        if let Some(q_dir) = &self.quarantine_dir {
+            let _ = fs::remove_dir(q_dir);
         }
     }
 }
@@ -1379,5 +1382,35 @@ mod tests {
                 "ficheiros de staging abandonados em {label}: {leftovers:?}"
             );
         }
+    }
+
+    #[test]
+    fn restore_rollback_guard_cleans_placed_files_even_when_quarantine_is_empty() {
+        let work = TempDir::new("rollback-empty-quarantine");
+        let target_dir = work.0.join("sim_rb");
+        let q_dir = work.0.join("quarantine").join("q_empty");
+        fs::create_dir_all(&target_dir).unwrap();
+        fs::create_dir_all(&q_dir).unwrap();
+
+        let staged = target_dir.join(".truekeybox-restore-stage-master.db-wal");
+        let placed = target_dir.join("master.db");
+        fs::write(&staged, b"staged-wal").unwrap();
+        fs::write(&placed, b"partial-restored-db").unwrap();
+
+        {
+            let mut guard = RestoreRollbackGuard::new();
+            guard.staged_files.push(staged.clone());
+            guard.placed_files.push(placed.clone());
+            guard.quarantine_dir = Some(q_dir.clone());
+            // quarantined_files fica vazio (ex.: destino nao existia antes do restauro)
+            assert!(guard.quarantined_files.is_empty());
+        }
+
+        assert!(!staged.exists(), "staged file deve ser removido no rollback");
+        assert!(
+            !placed.exists(),
+            "placed file deve ser removido mesmo quando quarantined_files esta vazio"
+        );
+        assert!(!q_dir.exists(), "pasta de quarentena vazia deve ser removida no rollback");
     }
 }

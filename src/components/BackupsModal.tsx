@@ -134,7 +134,9 @@ export function BackupsModal({
     await ensureDetails(bk.backup_id);
   }
 
-  const confirmDetails = confirmRestore ? detailsById[confirmRestore.backup_id] : null;
+  const confirmDetails = confirmRestore ? detailsById[confirmRestore.backup_id] ?? null : null;
+  const confirmLoading = Boolean(confirmRestore && loadingDetailId === confirmRestore.backup_id);
+  const confirmDetailErr = confirmRestore ? detailErrors[confirmRestore.backup_id] : undefined;
 
   return (
     <div
@@ -180,14 +182,23 @@ export function BackupsModal({
               )}
             </p>
 
-            {confirmDetails?.has_subsequent_db_changes && (
+            {confirmLoading ? (
+              <div className="modal-notice">{t.backups.loadingManifest}</div>
+            ) : confirmDetails?.has_subsequent_db_changes ? (
               <div className="warn-banner" role="alert">
                 <strong>{t.backups.subsequentWarningTitle}</strong>
                 {t.backups.subsequentWarningBodyBeforeCode}
                 <code>master.db</code>
                 {t.backups.subsequentWarningBodyAfterCode}
               </div>
-            )}
+            ) : confirmDetailErr || confirmDetails === null ? (
+              <div className="warn-banner" role="alert">
+                <strong>{t.backups.subsequentUnverifiedTitle}</strong>
+                {t.backups.subsequentUnverifiedBodyBeforeCode}
+                <code>master.db</code>
+                {t.backups.subsequentUnverifiedBodyAfterCode}
+              </div>
+            ) : null}
 
             <p className="modal-desc">
               {t.backups.quarantineNoteBeforeCode}
@@ -207,7 +218,7 @@ export function BackupsModal({
               <button
                 type="button"
                 className="btn btn-danger"
-                disabled={restoring || rbOpen}
+                disabled={restoring || rbOpen || confirmLoading}
                 onClick={() => void onRestore(confirmRestore)}
               >
                 {restoring ? t.backups.restoring : t.backups.confirmRestore}

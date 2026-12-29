@@ -13,7 +13,10 @@ use safety::{
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use thiserror::Error;
+
+static TEMP_COPY_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Error)]
 pub enum LibraryError {
@@ -325,8 +328,12 @@ impl TempDbCopy {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("truekeybox-ro-{}-{ts}", std::process::id()));
-        std::fs::create_dir_all(&dir)?;
+        let seq = TEMP_COPY_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "truekeybox-ro-{}-{ts}-{seq}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&dir)?;
 
         let file_name = source_db
             .file_name()
@@ -795,6 +802,32 @@ mod tests {
             assert!(copied_dir.join("master.db-wal").is_file());
         }
         assert!(!copied_dir.exists(), "temp dir must be deleted on Drop");
+        let _ = std::fs::remove_dir_all(&src_dir);
+    }
+
+    #[test]
+    fn temp_db_copy_generates_distinct_directories_for_consecutive_calls() {
+        let src_dir = std::env::temp_dir().join(format!(
+            "truekeybox-src-distinct-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&src_dir).unwrap();
+        let src_db = src_dir.join("master.db");
+        std::fs::write(&src_db, b"dummy-db").unwrap();
+
+        let copy1 = TempDbCopy::create(&src_db).unwrap();
+        let copy2 = TempDbCopy::create(&src_db).unwrap();
+        let dir1 = copy1.db_path().parent().unwrap().to_path_buf();
+        let dir2 = copy2.db_path().parent().unwrap().to_path_buf();
+        assert_ne!(dir1, dir2, "chamadas seguidas devem gerar diretorios distintos");
+        assert!(copy1.db_path().is_file());
+        assert!(copy2.db_path().is_file());
+
+        drop(copy1);
+        assert!(!dir1.exists());
+        assert!(copy2.db_path().is_file(), "Drop da copia 1 nao pode afetar a copia 2");
+        drop(copy2);
+        assert!(!dir2.exists());
         let _ = std::fs::remove_dir_all(&src_dir);
     }
 
