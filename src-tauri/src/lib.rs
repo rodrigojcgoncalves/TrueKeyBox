@@ -1,8 +1,11 @@
+mod audio_preview;
+
 use analysis::{BatchInput, SkeyEngine, EXPECTED_SKEY_MODEL_SHA256, PIPELINE_VERSION};
 use app_store::{
     compute_file_fingerprint, deduplicate_ids, sha256_file_hex, AppStore, BackupRecord,
     CachedAnalysis, TopKeyCandidate,
 };
+use audio_preview::{AudioPreviewEngine, PreviewStateEvent};
 use key_core::CanonicalKey;
 use rb_library::{
     apply_key_changes_safe, ApplyOutcome, KeyChangeRequest, LibraryError, LibrarySnapshot,
@@ -95,6 +98,37 @@ struct AppState {
     track_paths: Mutex<HashMap<String, PathBuf>>,
     cancel_flag: Arc<AtomicBool>,
     active_op: OperationState,
+    preview: Mutex<Option<Arc<AudioPreviewEngine>>>,
+}
+
+impl AppState {
+    fn init_preview(&self, app: AppHandle) {
+        let engine = Arc::new(AudioPreviewEngine::spawn(move |ev| {
+            if let Err(err) = app.emit("preview:state", &ev) {
+                eprintln!("[TrueKeyBox] aviso: falha ao emitir evento preview:state: {err}");
+            }
+        }));
+        if let Ok(mut guard) = self.preview.lock() {
+            *guard = Some(engine);
+        }
+    }
+
+    fn preview_engine(&self) -> Option<Arc<AudioPreviewEngine>> {
+        self.preview.lock().ok().and_then(|guard| guard.clone())
+    }
+
+    fn stop_preview(&self) -> PreviewStateEvent {
+        self.preview_engine()
+            .map(|engine| engine.stop_sync())
+            .unwrap_or_else(PreviewStateEvent::stopped)
+    }
+
+    fn shutdown_preview(&self) {
+        let engine = self.preview.lock().ok().and_then(|mut guard| guard.take());
+        if let Some(engine) = engine {
+            engine.shutdown_sync();
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -495,12 +529,47 @@ fn authorize_cancel_and_close(state: &AppState) -> Result<(), String> {
     }
 }
 
+fn resolve_preview_track(state: &AppState, track_id: &str) -> Result<PathBuf, String> {
+    if track_id.trim().is_empty() {
+        return Err("track_id vazio para pre-escuta".into());
+    }
+    let map = state.track_paths.lock().map_err(|_| "lock poisoned")?;
+    resolve_track_path_from_map(&map, track_id)
+}
+
+#[tauri::command]
+async fn preview_toggle(
+    state: State<'_, AppState>,
+    track_id: String,
+) -> Result<PreviewStateEvent, String> {
+    let path = resolve_preview_track(&state, &track_id)?;
+    let engine = state
+        .preview_engine()
+        .ok_or_else(|| "motor de pre-escuta nao inicializado".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || engine.toggle_track(track_id, path))
+        .await
+        .map_err(|e| format!("erro thread pre-escuta: {e}"))?
+}
+
+#[tauri::command]
+async fn preview_stop(state: State<'_, AppState>) -> Result<PreviewStateEvent, String> {
+    let engine = state.preview_engine();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .map(|e| e.stop_sync())
+            .unwrap_or_else(PreviewStateEvent::stopped)
+    })
+    .await
+    .map_err(|e| format!("erro ao parar pre-escuta: {e}"))
+}
+
 #[tauri::command]
 fn confirm_cancel_and_close(
     window: tauri::Window,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     authorize_cancel_and_close(&state)?;
+    state.shutdown_preview();
     window
         .destroy()
         .map_err(|e| format!("falha ao encerrar janela: {e}"))
@@ -651,6 +720,9 @@ async fn apply_key_changes(
         .try_acquire(ActiveOperation::Write)
         .map_err(|_| "ja existe uma operacao de analise, escrita ou restauro em curso".to_string())?;
 
+    // Garante libertacao imediata de qualquer handle de ficheiro de audio aberto antes de escrever
+    state.stop_preview();
+
     let db_path = resolve_active_db_path(&state)?;
     let backups_root = backups_root_path(&app)?;
     let quarantine_root = quarantine_root_path(&app)?;
@@ -770,6 +842,9 @@ async fn restore_backup(
         .try_acquire(ActiveOperation::Restore)
         .map_err(|_| "ja existe uma operacao em curso".to_string())?;
 
+    // Garante libertacao imediata de qualquer handle de ficheiro de audio aberto antes do restauro
+    state.stop_preview();
+
     validate_backup_id(&backup_id).map_err(|e| e.to_string())?;
     let expected_db_path = resolve_active_db_path(&state)?;
     let store_path = app_store_path(&app)?;
@@ -821,6 +896,7 @@ async fn load_library(state: State<'_, AppState>) -> Result<LibrarySnapshot, Str
     if state.active_op.is_busy() {
         return Err("ja existe uma operacao de analise, escrita ou restauro em curso".into());
     }
+    state.stop_preview();
     let active_op = state.active_op.clone();
     let snapshot = tauri::async_runtime::spawn_blocking(move || -> Result<LibrarySnapshot, String> {
         if active_op.is_busy() {
@@ -1139,19 +1215,31 @@ async fn start_analysis(
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState::default())
+        .setup(|app| {
+            app.state::<AppState>().init_preview(app.handle().clone());
+            Ok(())
+        })
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                let state = window.state::<AppState>();
-                if let Some(op_name) = state.active_op.current().as_event_str() {
-                    api.prevent_close();
-                    if let Err(err) =
-                        window.emit("app:close-blocked", CloseBlockedEvent { operation: op_name })
-                    {
-                        eprintln!(
-                            "[TrueKeyBox] aviso: falha ao emitir evento app:close-blocked: {err}"
-                        );
+            match event {
+                tauri::WindowEvent::CloseRequested { api, .. } => {
+                    let state = window.state::<AppState>();
+                    if let Some(op_name) = state.active_op.current().as_event_str() {
+                        api.prevent_close();
+                        if let Err(err) =
+                            window.emit("app:close-blocked", CloseBlockedEvent { operation: op_name })
+                        {
+                            eprintln!(
+                                "[TrueKeyBox] aviso: falha ao emitir evento app:close-blocked: {err}"
+                            );
+                        }
+                    } else {
+                        state.shutdown_preview();
                     }
                 }
+                tauri::WindowEvent::Destroyed => {
+                    window.state::<AppState>().shutdown_preview();
+                }
+                _ => {}
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -1166,7 +1254,9 @@ pub fn run() {
             restore_backup,
             open_github_url,
             reveal_track_in_explorer,
-            confirm_cancel_and_close
+            confirm_cancel_and_close,
+            preview_toggle,
+            preview_stop
         ])
         .run(tauri::generate_context!())
         .expect("erro ao arrancar aplicacao TrueKeyBox");
@@ -1174,14 +1264,16 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    use super::audio_preview::{AudioPreviewEngine, PreviewStateEvent};
     use super::{
         authorize_cancel_and_close, ensure_backup_dir_in_root, resolve_explorer_target,
-        resolve_track_path_from_map, validate_github_url, ActiveOperation, AppState,
-        ExplorerTarget,
+        resolve_preview_track, resolve_track_path_from_map, validate_github_url, ActiveOperation,
+        AppState, ExplorerTarget,
     };
     use std::collections::HashMap;
     use std::path::PathBuf;
     use std::sync::atomic::Ordering;
+    use std::sync::Arc;
 
     #[test]
     fn allows_repo_issue_and_release_urls() {
@@ -1306,5 +1398,35 @@ mod tests {
             assert!(state.cancel_flag.load(Ordering::SeqCst));
         }
         assert_eq!(state.active_op.current(), ActiveOperation::Idle);
+    }
+
+    #[test]
+    fn preview_toggle_rejects_empty_or_unknown_track_id_and_stops_cleanly() {
+        let state = AppState::default();
+        {
+            let mut map = state.track_paths.lock().unwrap();
+            map.insert("track-1".into(), PathBuf::from(r"C:\Music\track1.wav"));
+        }
+        {
+            let mut preview = state.preview.lock().unwrap();
+            *preview = Some(Arc::new(AudioPreviewEngine::spawn(|_| {})));
+        }
+
+        // Rejeita ID vazio, apenas espacos, inexistente ou caminho arbitrario
+        assert!(resolve_preview_track(&state, "").is_err());
+        assert!(resolve_preview_track(&state, "   ").is_err());
+        assert!(resolve_preview_track(&state, "unknown-track").is_err());
+        assert!(resolve_preview_track(&state, r"C:\Windows\System32\calc.exe").is_err());
+
+        // ID conhecido resolve corretamente
+        assert_eq!(
+            resolve_preview_track(&state, "track-1").unwrap(),
+            PathBuf::from(r"C:\Music\track1.wav")
+        );
+
+        // Stop e shutdown antes de operacoes criticas concluem sem deadlock
+        assert_eq!(state.stop_preview(), PreviewStateEvent::stopped());
+        state.shutdown_preview();
+        assert_eq!(state.stop_preview(), PreviewStateEvent::stopped());
     }
 }

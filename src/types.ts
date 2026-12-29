@@ -103,6 +103,13 @@ export interface CloseBlockedEvent {
   operation: "analysis" | "write" | "restore";
 }
 
+export type PreviewStatus = "playing" | "paused" | "stopped";
+
+export interface PreviewStateEvent {
+  trackId: string | null;
+  status: PreviewStatus;
+}
+
 export interface RekordboxStatus {
   is_running: boolean;
   processes: string[];
@@ -203,6 +210,7 @@ for (let t = 0; t < 12; t++) {
 }
 
 export const SUPPORTED_EXTS = new Set(["wav", "aif", "aiff", "flac", "mp3"]);
+export const PREVIEWABLE_EXTS = new Set(["wav", "aif", "aiff", "flac", "mp3", "m4a"]);
 
 export function camelotToCanonical(camelot: string | null | undefined): CanonicalKey | null {
   if (!camelot) return null;
@@ -268,6 +276,10 @@ export function extractExt(folderPath: string): string {
 
 export function isSupportedFormat(folderPath: string): boolean {
   return SUPPORTED_EXTS.has(extractExt(folderPath));
+}
+
+export function isPreviewableFormat(folderPath: string): boolean {
+  return PREVIEWABLE_EXTS.has(extractExt(folderPath));
 }
 
 export function parseCommentKey(comment: string): CanonicalKey | null {

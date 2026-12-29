@@ -34,6 +34,7 @@ import {
   type KeyChangeRequest,
   type LibrarySnapshot,
   type PlaylistNode,
+  type PreviewStateEvent,
   type ProgressEvent,
   type QuickFilter,
   type RekordboxStatus,
@@ -85,6 +86,15 @@ function StopIcon() {
   return (
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <rect x="6" y="6" width="12" height="12" rx="2" />
+    </svg>
+  );
+}
+
+function PauseIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="6" y="5" width="4" height="14" rx="1" />
+      <rect x="14" y="5" width="4" height="14" rx="1" />
     </svg>
   );
 }
@@ -165,6 +175,10 @@ export default function App() {
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
   const [closingAfterCancel, setClosingAfterCancel] = useState(false);
   const [closeBlockedNotice, setCloseBlockedNotice] = useState<"write" | "restore" | null>(null);
+  const [previewState, setPreviewState] = useState<PreviewStateEvent>({
+    trackId: null,
+    status: "stopped",
+  });
 
   const { language, theme, notation, threshold, columns } = prefs;
   const t = STRINGS[language];
@@ -178,7 +192,15 @@ export default function App() {
     handleUpdatePrefs({ ...prefs, theme: theme === "dark" ? "light" : "dark" });
   }
 
+  const stopPreviewSilent = useCallback(() => {
+    setPreviewState({ trackId: null, status: "stopped" });
+    void invoke<PreviewStateEvent>("preview_stop").catch(() => {
+      // Ignora se o motor ja estiver parado
+    });
+  }, []);
+
   function handleSelectView(view: ActiveView) {
+    stopPreviewSilent();
     setActiveView(view);
     setSelectedIds(new Set());
     setSort(null);
@@ -213,6 +235,7 @@ export default function App() {
   );
 
   const loadLibrary = useCallback(async () => {
+    stopPreviewSilent();
     setLoadingLib(true);
     setLibError(null);
     try {
@@ -235,7 +258,7 @@ export default function App() {
     } finally {
       setLoadingLib(false);
     }
-  }, []);
+  }, [stopPreviewSilent]);
 
   useEffect(() => {
     void loadLibrary();
@@ -376,6 +399,7 @@ export default function App() {
     let unlistenProg: (() => void) | undefined;
     let unlistenCloseBlocked: (() => void) | undefined;
     let unlistenWarning: (() => void) | undefined;
+    let unlistenPreview: (() => void) | undefined;
 
     void (async () => {
       unlistenTrack = await listen<TrackAnalysisEvent>("analise:faixa", (ev) => {
@@ -396,6 +420,9 @@ export default function App() {
           setActionNotice({ kind: "err", text: ev.payload });
         }
       });
+      unlistenPreview = await listen<PreviewStateEvent>("preview:state", (ev) => {
+        setPreviewState(ev.payload);
+      });
     })();
 
     return () => {
@@ -403,6 +430,7 @@ export default function App() {
       unlistenProg?.();
       unlistenCloseBlocked?.();
       unlistenWarning?.();
+      unlistenPreview?.();
     };
   }, []);
 
@@ -624,6 +652,25 @@ export default function App() {
     }
   }
 
+  async function handleTogglePreview(trackId: string) {
+    try {
+      const next = await invoke<PreviewStateEvent>("preview_toggle", { trackId });
+      setPreviewState(next);
+    } catch (e) {
+      setPreviewState({ trackId: null, status: "stopped" });
+      setActionNotice({ kind: "err", text: t.notices.previewError(String(e)) });
+    }
+  }
+
+  async function handleStopPreview() {
+    try {
+      const next = await invoke<PreviewStateEvent>("preview_stop");
+      setPreviewState(next);
+    } catch {
+      setPreviewState({ trackId: null, status: "stopped" });
+    }
+  }
+
   async function handleConfirmCancelAndClose() {
     if (closingAfterCancel) return;
     setClosingAfterCancel(true);
@@ -834,6 +881,10 @@ export default function App() {
     progress && progress.total > 0 ? Math.min(100, Math.round((progress.completed / progress.total) * 100)) : 0;
   const rbOpen = rbStatus?.is_running ?? true;
   const busyOp = analyzing || applying || restoring;
+  const previewTrack =
+    previewState.status !== "stopped" && previewState.trackId
+      ? (tracksById.get(previewState.trackId) ?? null)
+      : null;
 
   return (
     <div className="app-shell">
@@ -1023,6 +1074,7 @@ export default function App() {
             analyses={analyses}
             manualKeyOverrides={manualKeyOverrides}
             selectedIds={selectedIds}
+            previewState={previewState}
             notation={notation}
             threshold={threshold}
             visibleColumns={columns}
@@ -1037,7 +1089,57 @@ export default function App() {
             onSelectManualKey={handleSelectManualKey}
             onRevertManualKey={handleRevertManualKey}
             onRevealTrack={(id) => void handleRevealTrack(id)}
+            onTogglePreview={(id) => void handleTogglePreview(id)}
           />
+        )}
+
+        {previewTrack && (
+          <div className="preview-bar" role="region" aria-label={t.preview.ariaLabel}>
+            <span
+              className={`preview-bar-status${previewState.status === "playing" ? " is-playing" : " is-paused"}`}
+            >
+              <span className="preview-bar-dot" aria-hidden="true" />
+              {previewState.status === "playing" ? t.preview.statusPlaying : t.preview.statusPaused}
+            </span>
+            <div
+              className="preview-bar-track"
+              title={
+                previewTrack.artist
+                  ? `${previewTrack.title || t.table.untitled} — ${previewTrack.artist}`
+                  : previewTrack.title || t.table.untitled
+              }
+            >
+              <span className="preview-bar-title">{previewTrack.title || t.table.untitled}</span>
+              {previewTrack.artist && (
+                <>
+                  <span className="preview-bar-sep" aria-hidden="true">·</span>
+                  <span className="preview-bar-artist">{previewTrack.artist}</span>
+                </>
+              )}
+            </div>
+            <div className="preview-bar-controls">
+              <button
+                type="button"
+                className="preview-ctrl-btn"
+                onClick={() => void handleTogglePreview(previewTrack.id)}
+                title={previewState.status === "playing" ? t.preview.pause : t.preview.resume}
+                aria-label={previewState.status === "playing" ? t.preview.pause : t.preview.resume}
+              >
+                {previewState.status === "playing" ? <PauseIcon /> : <PlayIcon />}
+                <span>{previewState.status === "playing" ? t.preview.pause : t.preview.resume}</span>
+              </button>
+              <button
+                type="button"
+                className="preview-ctrl-btn is-stop"
+                onClick={() => void handleStopPreview()}
+                title={t.preview.stop}
+                aria-label={t.preview.stop}
+              >
+                <StopIcon />
+                <span>{t.preview.stop}</span>
+              </button>
+            </div>
+          </div>
         )}
 
         <footer className="statusbar">

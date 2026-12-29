@@ -87,6 +87,12 @@ export interface Strings {
     statusAnalyzed: string;
     analyzeSingleTitle: string;
     analyzeSingleAriaLabel: (name: string) => string;
+    previewPlayTitle: string;
+    previewPauseTitle: string;
+    previewResumeTitle: string;
+    previewPlayAriaLabel: (name: string) => string;
+    previewPauseAriaLabel: (name: string) => string;
+    previewResumeAriaLabel: (name: string) => string;
     manualOverrideLabel: string;
     manualOverrideTooltip: (primary: string) => string;
     revertManualTitle: (primary: string) => string;
@@ -102,6 +108,14 @@ export interface Strings {
     errorUnsupportedSampleRate: string;
     errorSilentAudio: string;
     errorGeneric: (detail: string) => string;
+  };
+  preview: {
+    ariaLabel: string;
+    statusPlaying: string;
+    statusPaused: string;
+    pause: string;
+    resume: string;
+    stop: string;
   };
   footer: {
     viewSummary: (visible: string, selected: string) => string;
@@ -132,6 +146,7 @@ export interface Strings {
     restoreError: (err: string) => string;
     openUrlError: (err: string) => string;
     revealError: (err: string) => string;
+    previewError: (err: string) => string;
     closeBlockedWrite: string;
     closeBlockedRestore: string;
     closeCancelError: (err: string) => string;
@@ -329,6 +344,12 @@ export const STRINGS: Record<Language, Strings> = {
       statusAnalyzed: "Analyzed",
       analyzeSingleTitle: "Analyze this track",
       analyzeSingleAriaLabel: (name) => `Analyze ${name}`,
+      previewPlayTitle: "Preview audio (starts at 40%)",
+      previewPauseTitle: "Pause preview",
+      previewResumeTitle: "Resume preview",
+      previewPlayAriaLabel: (name) => `Preview ${name}`,
+      previewPauseAriaLabel: (name) => `Pause preview of ${name}`,
+      previewResumeAriaLabel: (name) => `Resume preview of ${name}`,
       manualOverrideLabel: "Manual",
       manualOverrideTooltip: (primary) => `Manually chosen (S-KEY #1: ${primary})`,
       revertManualTitle: (primary) => `Revert to S-KEY #1 (${primary})`,
@@ -344,6 +365,14 @@ export const STRINGS: Record<Language, Strings> = {
       errorUnsupportedSampleRate: "Unsupported audio sample rate",
       errorSilentAudio: "Audio file is empty or silent",
       errorGeneric: (detail) => `Analysis error: ${detail}`,
+    },
+    preview: {
+      ariaLabel: "Audio preview controls",
+      statusPlaying: "Preview",
+      statusPaused: "Paused",
+      pause: "Pause",
+      resume: "Resume",
+      stop: "Stop",
     },
     footer: {
       viewSummary: (visible, selected) => `${visible} visible · ${selected} selected`,
@@ -374,6 +403,7 @@ export const STRINGS: Record<Language, Strings> = {
       restoreError: (err) => `Restore failed: ${err}`,
       openUrlError: (err) => `Could not open browser link: ${err}`,
       revealError: (err) => `Could not open folder in Explorer: ${err}`,
+      previewError: (err) => `Could not play audio preview: ${err}`,
       closeBlockedWrite:
         "A write to master.db is currently in progress. Please wait for it to finish before closing TrueKeyBox.",
       closeBlockedRestore:
@@ -583,6 +613,12 @@ export const STRINGS: Record<Language, Strings> = {
       statusAnalyzed: "Analisada",
       analyzeSingleTitle: "Analisar esta faixa",
       analyzeSingleAriaLabel: (name) => `Analisar ${name}`,
+      previewPlayTitle: "Pré-escutar áudio (inicia aos 40%)",
+      previewPauseTitle: "Pausar pré-escuta",
+      previewResumeTitle: "Retomar pré-escuta",
+      previewPlayAriaLabel: (name) => `Pré-escutar ${name}`,
+      previewPauseAriaLabel: (name) => `Pausar pré-escuta de ${name}`,
+      previewResumeAriaLabel: (name) => `Retomar pré-escuta de ${name}`,
       manualOverrideLabel: "Manual",
       manualOverrideTooltip: (primary) => `Escolhida manualmente (S-KEY #1: ${primary})`,
       revertManualTitle: (primary) => `Reverter para 1.ª sugestão S-KEY (${primary})`,
@@ -598,6 +634,14 @@ export const STRINGS: Record<Language, Strings> = {
       errorUnsupportedSampleRate: "Taxa de amostragem de áudio não suportada",
       errorSilentAudio: "Ficheiro de áudio vazio ou silencioso",
       errorGeneric: (detail) => `Erro na análise: ${detail}`,
+    },
+    preview: {
+      ariaLabel: "Controlos de pré-escuta de áudio",
+      statusPlaying: "Pré-escuta",
+      statusPaused: "Em pausa",
+      pause: "Pausar",
+      resume: "Retomar",
+      stop: "Parar",
     },
     footer: {
       viewSummary: (visible, selected) => `${visible} visíveis · ${selected} selecionadas`,
@@ -628,6 +672,7 @@ export const STRINGS: Record<Language, Strings> = {
       restoreError: (err) => `Erro ao restaurar: ${err}`,
       openUrlError: (err) => `Não foi possível abrir o link no browser: ${err}`,
       revealError: (err) => `Não foi possível abrir a pasta no Explorador: ${err}`,
+      previewError: (err) => `Não foi possível reproduzir a pré-escuta: ${err}`,
       closeBlockedWrite:
         "Está a decorrer uma escrita na master.db. Aguarda a conclusão antes de fechar o TrueKeyBox.",
       closeBlockedRestore:

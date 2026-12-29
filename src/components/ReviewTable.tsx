@@ -9,11 +9,13 @@ import {
   formatCamelotInNotation,
   formatCanonicalKey,
   getEffectiveNewKey,
+  isPreviewableFormat,
   isSupportedFormat,
   keysEqual,
   parseCommentKey,
   type CanonicalKey,
   type KeyNotation,
+  type PreviewStateEvent,
   type SortKey,
   type SortState,
   type TrackAnalysisEvent,
@@ -27,6 +29,7 @@ interface ReviewTableProps {
   analyses: Record<string, TrackAnalysisEvent>;
   manualKeyOverrides: Record<string, CanonicalKey>;
   selectedIds: Set<string>;
+  previewState: PreviewStateEvent;
   notation: KeyNotation;
   threshold: number;
   visibleColumns: VisibleColumns;
@@ -41,6 +44,7 @@ interface ReviewTableProps {
   onSelectManualKey: (trackId: string, key: CanonicalKey) => void;
   onRevertManualKey: (trackId: string) => void;
   onRevealTrack: (trackId: string) => void;
+  onTogglePreview: (trackId: string) => void;
 }
 
 interface PopoverState {
@@ -53,7 +57,24 @@ interface PopoverState {
 function AnalyzeSingleIcon() {
   return (
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 13v-2M8 16V8M12 19V5M16 15V9M20 13v-2" />
+    </svg>
+  );
+}
+
+function PreviewPlayIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <polygon points="6 4 20 12 6 20 6 4" />
+    </svg>
+  );
+}
+
+function PreviewPauseIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="6" y="5" width="4" height="14" rx="1" />
+      <rect x="14" y="5" width="4" height="14" rx="1" />
     </svg>
   );
 }
@@ -156,6 +177,7 @@ export function ReviewTable({
   analyses,
   manualKeyOverrides,
   selectedIds,
+  previewState,
   notation,
   threshold,
   visibleColumns,
@@ -170,6 +192,7 @@ export function ReviewTable({
   onSelectManualKey,
   onRevertManualKey,
   onRevealTrack,
+  onTogglePreview,
 }: ReviewTableProps) {
   const parentRef = useRef<HTMLDivElement>(null);
   const headerCheckboxRef = useRef<HTMLInputElement>(null);
@@ -398,12 +421,17 @@ export function ReviewTable({
 
               const isAnalyzingThis = activeTrackId === track.id;
               const displayName = track.title || track.id;
+              const canPreview = isPreviewableFormat(track.folder_path);
+              const isPreviewTrack =
+                previewState.trackId === track.id && previewState.status !== "stopped";
+              const isPlayingThis = isPreviewTrack && previewState.status === "playing";
+              const isPausedThis = isPreviewTrack && previewState.status === "paused";
 
               return (
                 <div
                   key={track.id}
                   role="row"
-                  className={`table-grid table-row${checked ? " is-checked" : ""}`}
+                  className={`table-grid table-row${checked ? " is-checked" : ""}${isPreviewTrack ? " is-previewing" : ""}`}
                   style={{ transform: `translateY(${vRow.start}px)`, gridTemplateColumns }}
                 >
                   <div>
@@ -416,8 +444,37 @@ export function ReviewTable({
                       aria-label={t.table.selectTrackAriaLabel(displayName)}
                     />
                   </div>
-                  <div className="cell-trunc cell-title" title={track.title || track.folder_path}>
-                    {track.title || t.table.untitled}
+                  <div className="title-cell-inner">
+                    {canPreview && (
+                      <button
+                        type="button"
+                        className={`row-preview-btn${isPlayingThis ? " is-playing" : isPausedThis ? " is-paused" : ""}`}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          onTogglePreview(track.id);
+                        }}
+                        title={
+                          isPlayingThis
+                            ? t.table.previewPauseTitle
+                            : isPausedThis
+                              ? t.table.previewResumeTitle
+                              : t.table.previewPlayTitle
+                        }
+                        aria-label={
+                          isPlayingThis
+                            ? t.table.previewPauseAriaLabel(displayName)
+                            : isPausedThis
+                              ? t.table.previewResumeAriaLabel(displayName)
+                              : t.table.previewPlayAriaLabel(displayName)
+                        }
+                        aria-pressed={isPlayingThis}
+                      >
+                        {isPlayingThis ? <PreviewPauseIcon /> : <PreviewPlayIcon />}
+                      </button>
+                    )}
+                    <span className="cell-trunc cell-title" title={track.title || track.folder_path}>
+                      {track.title || t.table.untitled}
+                    </span>
                   </div>
                   {visibleColumns.artist && (
                     <div className="cell-trunc cell-muted" title={track.artist}>
