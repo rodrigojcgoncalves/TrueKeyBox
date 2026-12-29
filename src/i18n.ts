@@ -87,6 +87,21 @@ export interface Strings {
     statusAnalyzed: string;
     analyzeSingleTitle: string;
     analyzeSingleAriaLabel: (name: string) => string;
+    manualOverrideLabel: string;
+    manualOverrideTooltip: (primary: string) => string;
+    revertManualTitle: (primary: string) => string;
+    revertManualAriaLabel: (name: string, primary: string) => string;
+    chooseAlternativeTitle: string;
+    alternativesHeading: string;
+    promoteCandidateTitle: (keyLabel: string, pct: number) => string;
+    revealInExplorerTitle: string;
+    revealInExplorerAriaLabel: (name: string) => string;
+    errorFileNotFound: string;
+    errorPermissionDenied: string;
+    errorInvalidFormat: string;
+    errorUnsupportedSampleRate: string;
+    errorSilentAudio: string;
+    errorGeneric: (detail: string) => string;
   };
   footer: {
     viewSummary: (visible: string, selected: string) => string;
@@ -116,6 +131,11 @@ export interface Strings {
     restoredOk: (id: string, hashPrefix: string) => string;
     restoreError: (err: string) => string;
     openUrlError: (err: string) => string;
+    revealError: (err: string) => string;
+    closeBlockedWrite: string;
+    closeBlockedRestore: string;
+    closeCancelError: (err: string) => string;
+    dismissNotice: string;
   };
   settings: {
     title: string;
@@ -172,6 +192,12 @@ export interface Strings {
     applyPreviewMore: (n: number) => string;
     applying: string;
     confirmAndApply: (n: number) => string;
+    closeAnalysisTitle: string;
+    closeAnalysisDesc: string;
+    closeAnalysisNotice: string;
+    closeAnalysisKeepRunning: string;
+    closeAnalysisConfirm: string;
+    closeAnalysisClosing: string;
   };
   backups: {
     title: string;
@@ -303,6 +329,21 @@ export const STRINGS: Record<Language, Strings> = {
       statusAnalyzed: "Analyzed",
       analyzeSingleTitle: "Analyze this track",
       analyzeSingleAriaLabel: (name) => `Analyze ${name}`,
+      manualOverrideLabel: "Manual",
+      manualOverrideTooltip: (primary) => `Manually chosen (S-KEY #1: ${primary})`,
+      revertManualTitle: (primary) => `Revert to S-KEY #1 (${primary})`,
+      revertManualAriaLabel: (name, primary) => `Revert ${name} to S-KEY #1 (${primary})`,
+      chooseAlternativeTitle: "Click to choose from Top-3 alternatives",
+      alternativesHeading: "Top-3 suggestions",
+      promoteCandidateTitle: (keyLabel, pct) => `Use ${keyLabel} (${pct}%) as New Key`,
+      revealInExplorerTitle: "Open folder in Windows Explorer",
+      revealInExplorerAriaLabel: (name) => `Open folder for ${name} in Windows Explorer`,
+      errorFileNotFound: "Audio file not found on disk",
+      errorPermissionDenied: "Permission denied while reading audio file",
+      errorInvalidFormat: "Invalid or corrupted audio format",
+      errorUnsupportedSampleRate: "Unsupported audio sample rate",
+      errorSilentAudio: "Audio file is empty or silent",
+      errorGeneric: (detail) => `Analysis error: ${detail}`,
     },
     footer: {
       viewSummary: (visible, selected) => `${visible} visible · ${selected} selected`,
@@ -332,6 +373,13 @@ export const STRINGS: Record<Language, Strings> = {
       restoredOk: (id, hashPrefix) => `Backup ${id} restored (SHA-256 ${hashPrefix}…).`,
       restoreError: (err) => `Restore failed: ${err}`,
       openUrlError: (err) => `Could not open browser link: ${err}`,
+      revealError: (err) => `Could not open folder in Explorer: ${err}`,
+      closeBlockedWrite:
+        "A write to master.db is currently in progress. Please wait for it to finish before closing TrueKeyBox.",
+      closeBlockedRestore:
+        "A backup restore to master.db is currently in progress. Please wait for it to finish before closing TrueKeyBox.",
+      closeCancelError: (err) => `Could not close window: ${err}`,
+      dismissNotice: "Dismiss notice",
     },
     settings: {
       title: "Settings",
@@ -394,6 +442,14 @@ export const STRINGS: Record<Language, Strings> = {
       applyPreviewMore: (n) => `… and ${n} more track(s).`,
       applying: "Applying & verifying…",
       confirmAndApply: (n) => `Confirm and apply (${n})`,
+      closeAnalysisTitle: "Cancel analysis in progress and close?",
+      closeAnalysisDesc:
+        "An audio key analysis is still running. Do you want to cancel it and close TrueKeyBox?",
+      closeAnalysisNotice:
+        "Tracks already analyzed remain saved in local cache. Your Rekordbox library is not affected.",
+      closeAnalysisKeepRunning: "Continue analyzing",
+      closeAnalysisConfirm: "Cancel analysis and close",
+      closeAnalysisClosing: "Closing…",
     },
     backups: {
       title: "Backups & Rollback",
@@ -527,6 +583,21 @@ export const STRINGS: Record<Language, Strings> = {
       statusAnalyzed: "Analisada",
       analyzeSingleTitle: "Analisar esta faixa",
       analyzeSingleAriaLabel: (name) => `Analisar ${name}`,
+      manualOverrideLabel: "Manual",
+      manualOverrideTooltip: (primary) => `Escolhida manualmente (S-KEY #1: ${primary})`,
+      revertManualTitle: (primary) => `Reverter para 1.ª sugestão S-KEY (${primary})`,
+      revertManualAriaLabel: (name, primary) => `Reverter ${name} para 1.ª sugestão S-KEY (${primary})`,
+      chooseAlternativeTitle: "Clica para escolher entre as alternativas Top-3",
+      alternativesHeading: "Sugestões Top-3",
+      promoteCandidateTitle: (keyLabel, pct) => `Usar ${keyLabel} (${pct}%) como Key nova`,
+      revealInExplorerTitle: "Abrir pasta no Explorador do Windows",
+      revealInExplorerAriaLabel: (name) => `Abrir pasta de ${name} no Explorador do Windows`,
+      errorFileNotFound: "Ficheiro de áudio não encontrado no disco",
+      errorPermissionDenied: "Sem permissão para ler o ficheiro de áudio",
+      errorInvalidFormat: "Formato de áudio inválido ou corrompido",
+      errorUnsupportedSampleRate: "Taxa de amostragem de áudio não suportada",
+      errorSilentAudio: "Ficheiro de áudio vazio ou silencioso",
+      errorGeneric: (detail) => `Erro na análise: ${detail}`,
     },
     footer: {
       viewSummary: (visible, selected) => `${visible} visíveis · ${selected} selecionadas`,
@@ -556,6 +627,13 @@ export const STRINGS: Record<Language, Strings> = {
       restoredOk: (id, hashPrefix) => `Backup ${id} restaurado (SHA-256 ${hashPrefix}…).`,
       restoreError: (err) => `Erro ao restaurar: ${err}`,
       openUrlError: (err) => `Não foi possível abrir o link no browser: ${err}`,
+      revealError: (err) => `Não foi possível abrir a pasta no Explorador: ${err}`,
+      closeBlockedWrite:
+        "Está a decorrer uma escrita na master.db. Aguarda a conclusão antes de fechar o TrueKeyBox.",
+      closeBlockedRestore:
+        "Está a decorrer um restauro da master.db. Aguarda a conclusão antes de fechar o TrueKeyBox.",
+      closeCancelError: (err) => `Não foi possível fechar a janela: ${err}`,
+      dismissNotice: "Dispensar aviso",
     },
     settings: {
       title: "Definições",
@@ -618,6 +696,14 @@ export const STRINGS: Record<Language, Strings> = {
       applyPreviewMore: (n) => `… e mais ${n} faixa(s).`,
       applying: "A aplicar e verificar…",
       confirmAndApply: (n) => `Confirmar e aplicar (${n})`,
+      closeAnalysisTitle: "Cancelar análise em curso e fechar?",
+      closeAnalysisDesc:
+        "Existe uma análise de tonalidades em curso. Queres cancelá-la e fechar o TrueKeyBox?",
+      closeAnalysisNotice:
+        "As faixas já analisadas permanecem guardadas na cache local. A biblioteca do Rekordbox não é afetada.",
+      closeAnalysisKeepRunning: "Continuar análise",
+      closeAnalysisConfirm: "Cancelar e fechar",
+      closeAnalysisClosing: "A fechar…",
     },
     backups: {
       title: "Backups e Rollback",

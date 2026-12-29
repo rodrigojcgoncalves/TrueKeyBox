@@ -1,4 +1,4 @@
-use analysis::{BatchInput, SkeyEngine, PIPELINE_VERSION};
+use analysis::{BatchInput, SkeyEngine, EXPECTED_SKEY_MODEL_SHA256, PIPELINE_VERSION};
 use app_store::{
     compute_file_fingerprint, deduplicate_ids, sha256_file_hex, AppStore, BackupRecord,
     CachedAnalysis, TopKeyCandidate,
@@ -16,16 +16,90 @@ use safety::{
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+enum ActiveOperation {
+    Idle = 0,
+    Analysis = 1,
+    Write = 2,
+    Restore = 3,
+}
+
+impl ActiveOperation {
+    fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Analysis,
+            2 => Self::Write,
+            3 => Self::Restore,
+            _ => Self::Idle,
+        }
+    }
+
+    fn as_event_str(self) -> Option<&'static str> {
+        match self {
+            Self::Idle => None,
+            Self::Analysis => Some("analysis"),
+            Self::Write => Some("write"),
+            Self::Restore => Some("restore"),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct OperationState(Arc<AtomicU8>);
+
+impl Default for OperationState {
+    fn default() -> Self {
+        Self(Arc::new(AtomicU8::new(ActiveOperation::Idle as u8)))
+    }
+}
+
+impl OperationState {
+    fn current(&self) -> ActiveOperation {
+        ActiveOperation::from_u8(self.0.load(Ordering::SeqCst))
+    }
+
+    fn is_busy(&self) -> bool {
+        self.current() != ActiveOperation::Idle
+    }
+
+    fn try_acquire(&self, op: ActiveOperation) -> Result<OperationGuard, ActiveOperation> {
+        match self.0.compare_exchange(
+            ActiveOperation::Idle as u8,
+            op as u8,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        ) {
+            Ok(_) => Ok(OperationGuard(Arc::clone(&self.0))),
+            Err(actual) => Err(ActiveOperation::from_u8(actual)),
+        }
+    }
+}
+
+struct OperationGuard(Arc<AtomicU8>);
+
+impl Drop for OperationGuard {
+    fn drop(&mut self) {
+        self.0.store(ActiveOperation::Idle as u8, Ordering::SeqCst);
+    }
+}
+
 #[derive(Default)]
 struct AppState {
     library: Mutex<Option<LibrarySnapshot>>,
+    track_paths: Mutex<HashMap<String, PathBuf>>,
     cancel_flag: Arc<AtomicBool>,
-    running: Arc<AtomicBool>,
+    active_op: OperationState,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct CloseBlockedEvent {
+    operation: &'static str,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -87,23 +161,20 @@ fn utc_now_string() -> String {
     format!("{secs}")
 }
 
-fn resolve_model_path(app: &AppHandle, override_path: Option<String>) -> Result<PathBuf, String> {
-    if let Some(p) = override_path {
-        let pb = PathBuf::from(p);
-        if pb.is_file() {
-            return Ok(pb);
-        }
-    }
+fn resolve_model_path(app: &AppHandle) -> Result<PathBuf, String> {
     if let Ok(res_dir) = app.path().resource_dir() {
         let candidate = res_dir.join("skey.onnx");
         if candidate.is_file() {
             return Ok(candidate);
         }
     }
-    // Fallback em desenvolvimento (raiz do workspace)
-    let dev_candidate = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../models/skey.onnx");
-    if dev_candidate.is_file() {
-        return Ok(dev_candidate);
+    #[cfg(debug_assertions)]
+    {
+        // Fallback apenas em desenvolvimento (nao entra em binarios release)
+        let dev_candidate = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../models/skey.onnx");
+        if dev_candidate.is_file() {
+            return Ok(dev_candidate);
+        }
     }
     Err("modelo skey.onnx nao encontrado".into())
 }
@@ -150,7 +221,7 @@ fn validate_github_url(url: &str) -> Result<&str, String> {
         return Err("URL externa contem caracteres invalidos".into());
     }
     let path_part = trimmed.split(['?', '#']).next().unwrap_or(trimmed);
-    if path_part.contains("..") {
+    if path_part.contains("..") || path_part.contains('%') {
         return Err("URL externa contem caminho invalido".into());
     }
     Ok(trimmed)
@@ -216,6 +287,223 @@ fn open_url_in_os(url: &str) -> Result<(), String> {
 fn open_github_url(url: String) -> Result<(), String> {
     let valid = validate_github_url(&url)?;
     open_url_in_os(valid)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ExplorerTarget {
+    SelectFile(PathBuf),
+    OpenFolder(PathBuf),
+}
+
+fn resolve_track_path_from_map(
+    track_paths: &HashMap<String, PathBuf>,
+    track_id: &str,
+) -> Result<PathBuf, String> {
+    let path = track_paths
+        .get(track_id)
+        .ok_or_else(|| format!("faixa nao encontrada na biblioteca carregada: {track_id}"))?;
+    if path.as_os_str().is_empty() {
+        return Err(format!("faixa sem caminho local registado: {track_id}"));
+    }
+    Ok(path.clone())
+}
+
+fn resolve_explorer_target(path: &Path) -> Result<ExplorerTarget, String> {
+    if path.is_file() {
+        return Ok(ExplorerTarget::SelectFile(path.to_path_buf()));
+    }
+    if path.is_dir() {
+        return Ok(ExplorerTarget::OpenFolder(path.to_path_buf()));
+    }
+    let mut current = path.parent();
+    while let Some(dir) = current {
+        if !dir.as_os_str().is_empty() && dir.is_dir() {
+            return Ok(ExplorerTarget::OpenFolder(dir.to_path_buf()));
+        }
+        current = dir.parent();
+    }
+    Err(format!(
+        "nenhuma pasta existente encontrada no disco para: {}",
+        path.display()
+    ))
+}
+
+#[cfg(target_os = "windows")]
+fn to_windows_shell_path(path: &Path) -> String {
+    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let raw = resolved.to_string_lossy();
+    if let Some(unc) = raw
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| raw.strip_prefix("//?/UNC/"))
+    {
+        format!(r"\\{}", unc.replace('/', r"\"))
+    } else if let Some(rest) = raw
+        .strip_prefix(r"\\?\")
+        .or_else(|| raw.strip_prefix("//?/"))
+    {
+        rest.replace('/', r"\")
+    } else {
+        raw.replace('/', r"\")
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn reveal_in_os(target: &ExplorerTarget) -> Result<(), String> {
+    use core::ffi::c_void;
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr::{null, null_mut};
+
+    #[link(name = "ole32")]
+    extern "system" {
+        fn CoInitializeEx(pv_reserved: *const c_void, dw_co_init: u32) -> i32;
+        fn CoUninitialize();
+    }
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn ILCreateFromPathW(psz_path: *const u16) -> *mut c_void;
+        fn ILFree(pidl: *mut c_void);
+        fn SHOpenFolderAndSelectItems(
+            pidl_folder: *const c_void,
+            cidl: u32,
+            apidl: *const *const c_void,
+            dw_flags: u32,
+        ) -> i32;
+        fn ShellExecuteW(
+            hwnd: *mut c_void,
+            lp_operation: *const u16,
+            lp_file: *const u16,
+            lp_parameters: *const u16,
+            lp_directory: *const u16,
+            n_show_cmd: i32,
+        ) -> isize;
+    }
+
+    struct ComGuard(bool);
+    impl Drop for ComGuard {
+        fn drop(&mut self) {
+            if self.0 {
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+
+    struct PidlGuard(*mut c_void);
+    impl Drop for PidlGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe { ILFree(self.0) };
+            }
+        }
+    }
+
+    const COINIT_APARTMENTTHREADED: u32 = 0x2;
+    const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
+    const RPC_E_CHANGED_MODE: i32 = 0x80010106u32 as i32;
+    const SW_SHOWNORMAL: i32 = 1;
+
+    match target {
+        ExplorerTarget::SelectFile(file_path) => {
+            let hr = unsafe {
+                CoInitializeEx(null(), COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)
+            };
+            let _com_guard = if hr >= 0 {
+                ComGuard(true)
+            } else if hr == RPC_E_CHANGED_MODE {
+                ComGuard(false)
+            } else {
+                return Err(format!("falha ao inicializar COM (HRESULT 0x{:08x})", hr as u32));
+            };
+
+            let win_path = to_windows_shell_path(file_path);
+            let wide: Vec<u16> = OsStr::new(&win_path).encode_wide().chain(Some(0)).collect();
+            let pidl = unsafe { ILCreateFromPathW(wide.as_ptr()) };
+            if pidl.is_null() {
+                return Err(format!("nao foi possivel resolver item no Explorador: {win_path}"));
+            }
+            let _pidl_guard = PidlGuard(pidl);
+
+            let res = unsafe { SHOpenFolderAndSelectItems(pidl, 0, null(), 0) };
+            if res < 0 {
+                return Err(format!(
+                    "falha ao abrir Explorador (HRESULT 0x{:08x})",
+                    res as u32
+                ));
+            }
+            Ok(())
+        }
+        ExplorerTarget::OpenFolder(dir_path) => {
+            let win_path = to_windows_shell_path(dir_path);
+            let op_wide: Vec<u16> = OsStr::new("open").encode_wide().chain(Some(0)).collect();
+            let dir_wide: Vec<u16> = OsStr::new(&win_path).encode_wide().chain(Some(0)).collect();
+            let result = unsafe {
+                ShellExecuteW(
+                    null_mut(),
+                    op_wide.as_ptr(),
+                    dir_wide.as_ptr(),
+                    null(),
+                    null(),
+                    SW_SHOWNORMAL,
+                )
+            };
+            if result <= 32 {
+                return Err(format!(
+                    "falha ao abrir pasta no Explorador (codigo {result})"
+                ));
+            }
+            Ok(())
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn reveal_in_os(_target: &ExplorerTarget) -> Result<(), String> {
+    Err("abrir pasta no Explorador so e suportado no Windows".into())
+}
+
+#[tauri::command]
+async fn reveal_track_in_explorer(
+    state: State<'_, AppState>,
+    track_id: String,
+) -> Result<(), String> {
+    let resolved_path = {
+        let map = state.track_paths.lock().map_err(|_| "lock poisoned")?;
+        resolve_track_path_from_map(&map, &track_id)?
+    };
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let target = resolve_explorer_target(&resolved_path)?;
+        reveal_in_os(&target)
+    })
+    .await
+    .map_err(|e| format!("erro ao abrir Explorador: {e}"))?
+}
+
+fn authorize_cancel_and_close(state: &AppState) -> Result<(), String> {
+    match state.active_op.current() {
+        ActiveOperation::Analysis => {
+            state.cancel_flag.store(true, Ordering::SeqCst);
+            Ok(())
+        }
+        ActiveOperation::Idle => Ok(()),
+        ActiveOperation::Write => Err(
+            "nao e possivel fechar enquanto existe uma escrita em curso na master.db".into(),
+        ),
+        ActiveOperation::Restore => Err(
+            "nao e possivel fechar enquanto existe um restauro em curso na master.db".into(),
+        ),
+    }
+}
+
+#[tauri::command]
+fn confirm_cancel_and_close(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    authorize_cancel_and_close(&state)?;
+    window
+        .destroy()
+        .map_err(|e| format!("falha ao encerrar janela: {e}"))
 }
 
 #[tauri::command]
@@ -358,14 +646,10 @@ async fn apply_key_changes(
     state: State<'_, AppState>,
     changes: Vec<KeyChangeRequest>,
 ) -> Result<ApplyOutcome, String> {
-    if state
-        .running
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
-        return Err("ja existe uma operacao de analise ou escrita em curso".into());
-    }
-    let running_guard = RunningGuard(Arc::clone(&state.running));
+    let running_guard = state
+        .active_op
+        .try_acquire(ActiveOperation::Write)
+        .map_err(|_| "ja existe uma operacao de analise, escrita ou restauro em curso".to_string())?;
 
     let db_path = resolve_active_db_path(&state)?;
     let backups_root = backups_root_path(&app)?;
@@ -481,14 +765,10 @@ async fn restore_backup(
     state: State<'_, AppState>,
     backup_id: String,
 ) -> Result<RestoreReport, String> {
-    if state
-        .running
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
-        return Err("ja existe uma operacao em curso".into());
-    }
-    let running_guard = RunningGuard(Arc::clone(&state.running));
+    let running_guard = state
+        .active_op
+        .try_acquire(ActiveOperation::Restore)
+        .map_err(|_| "ja existe uma operacao em curso".to_string())?;
 
     validate_backup_id(&backup_id).map_err(|e| e.to_string())?;
     let expected_db_path = resolve_active_db_path(&state)?;
@@ -538,12 +818,12 @@ async fn restore_backup(
 
 #[tauri::command]
 async fn load_library(state: State<'_, AppState>) -> Result<LibrarySnapshot, String> {
-    if state.running.load(Ordering::SeqCst) {
+    if state.active_op.is_busy() {
         return Err("ja existe uma operacao de analise, escrita ou restauro em curso".into());
     }
-    let running = Arc::clone(&state.running);
+    let active_op = state.active_op.clone();
     let snapshot = tauri::async_runtime::spawn_blocking(move || -> Result<LibrarySnapshot, String> {
-        if running.load(Ordering::SeqCst) {
+        if active_op.is_busy() {
             return Err("ja existe uma operacao de analise, escrita ou restauro em curso".into());
         }
         RekordboxLibrary::load_default().map_err(|e| e.to_string())
@@ -551,9 +831,16 @@ async fn load_library(state: State<'_, AppState>) -> Result<LibrarySnapshot, Str
     .await
     .map_err(|e| format!("erro thread carregamento biblioteca: {e}"))??;
 
-    if state.running.load(Ordering::SeqCst) {
+    if state.active_op.is_busy() {
         return Err("ja existe uma operacao de analise, escrita ou restauro em curso".into());
     }
+    let paths_map: HashMap<String, PathBuf> = snapshot
+        .tracks
+        .iter()
+        .filter(|t| !t.folder_path.trim().is_empty())
+        .map(|t| (t.id.clone(), PathBuf::from(&t.folder_path)))
+        .collect();
+    *state.track_paths.lock().map_err(|_| "lock poisoned")? = paths_map;
     *state.library.lock().map_err(|_| "lock poisoned")? = Some(snapshot.clone());
     Ok(snapshot)
 }
@@ -562,10 +849,14 @@ async fn load_library(state: State<'_, AppState>) -> Result<LibrarySnapshot, Str
 fn get_cached_analyses(
     app: AppHandle,
     state: State<'_, AppState>,
-    model_path: Option<String>,
 ) -> Result<Vec<TrackAnalysisEvent>, String> {
-    let model = resolve_model_path(&app, model_path)?;
+    let model = resolve_model_path(&app)?;
     let model_id = sha256_file_hex(&model).map_err(|e| e.to_string())?;
+    if model_id != EXPECTED_SKEY_MODEL_SHA256 {
+        return Err(format!(
+            "integridade do modelo skey.onnx falhou: SHA-256 esperado {EXPECTED_SKEY_MODEL_SHA256}, obtido {model_id}"
+        ));
+    }
     let store_path = app_store_path(&app)?;
     if !store_path.is_file() {
         return Ok(Vec::new());
@@ -600,15 +891,7 @@ fn get_cached_analyses(
 #[tauri::command]
 fn cancel_analysis(state: State<'_, AppState>) -> bool {
     state.cancel_flag.store(true, Ordering::SeqCst);
-    state.running.load(Ordering::SeqCst)
-}
-
-struct RunningGuard(Arc<AtomicBool>);
-
-impl Drop for RunningGuard {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
-    }
+    state.active_op.current() == ActiveOperation::Analysis
 }
 
 #[tauri::command]
@@ -616,16 +899,11 @@ async fn start_analysis(
     app: AppHandle,
     state: State<'_, AppState>,
     track_ids: Vec<String>,
-    model_path: Option<String>,
 ) -> Result<BatchSummary, String> {
-    if state
-        .running
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
-        return Err("ja existe uma analise em curso".into());
-    }
-    let running_guard = RunningGuard(Arc::clone(&state.running));
+    let running_guard = state
+        .active_op
+        .try_acquire(ActiveOperation::Analysis)
+        .map_err(|_| "ja existe uma operacao em curso".to_string())?;
     state.cancel_flag.store(false, Ordering::SeqCst);
 
     let tracks_by_id: HashMap<String, String> = {
@@ -640,14 +918,15 @@ async fn start_analysis(
     };
 
     let deduped = deduplicate_ids(track_ids);
-    let model = resolve_model_path(&app, model_path)?;
+    let model = resolve_model_path(&app)?;
     let store_path = app_store_path(&app)?;
     let cancel = Arc::clone(&state.cancel_flag);
     let app_for_task = app.clone();
 
     tauri::async_runtime::spawn_blocking(move || -> Result<BatchSummary, String> {
         let _running_guard = running_guard;
-        let engine = SkeyEngine::from_model_path(&model).map_err(|e| e.to_string())?;
+        let engine = SkeyEngine::from_model_path_verified(&model, EXPECTED_SKEY_MODEL_SHA256)
+            .map_err(|e| e.to_string())?;
         let model_id = engine.model_sha256().to_string();
         let store = Mutex::new(AppStore::open(&store_path).map_err(|e| e.to_string())?);
 
@@ -860,6 +1139,21 @@ async fn start_analysis(
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState::default())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let state = window.state::<AppState>();
+                if let Some(op_name) = state.active_op.current().as_event_str() {
+                    api.prevent_close();
+                    if let Err(err) =
+                        window.emit("app:close-blocked", CloseBlockedEvent { operation: op_name })
+                    {
+                        eprintln!(
+                            "[TrueKeyBox] aviso: falha ao emitir evento app:close-blocked: {err}"
+                        );
+                    }
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             load_library,
             get_cached_analyses,
@@ -870,7 +1164,9 @@ pub fn run() {
             list_backups,
             get_backup_details,
             restore_backup,
-            open_github_url
+            open_github_url,
+            reveal_track_in_explorer,
+            confirm_cancel_and_close
         ])
         .run(tauri::generate_context!())
         .expect("erro ao arrancar aplicacao TrueKeyBox");
@@ -878,7 +1174,14 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{ensure_backup_dir_in_root, validate_github_url};
+    use super::{
+        authorize_cancel_and_close, ensure_backup_dir_in_root, resolve_explorer_target,
+        resolve_track_path_from_map, validate_github_url, ActiveOperation, AppState,
+        ExplorerTarget,
+    };
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    use std::sync::atomic::Ordering;
 
     #[test]
     fn allows_repo_issue_and_release_urls() {
@@ -893,9 +1196,15 @@ mod tests {
         assert!(validate_github_url("https://github.com/other/TrueKeyBox/issues").is_err());
         assert!(validate_github_url("http://github.com/rodrigojcgoncalves/TrueKeyBox/issues").is_err());
         assert!(validate_github_url("https://github.com/rodrigojcgoncalves/TrueKeyBox/../../other").is_err());
+        assert!(validate_github_url("https://github.com/rodrigojcgoncalves/TrueKeyBox/%2e%2e/other").is_err());
+        assert!(validate_github_url("https://github.com/rodrigojcgoncalves/TrueKeyBox/%2E%2E/other").is_err());
         assert!(validate_github_url("https://github.com/rodrigojcgoncalves/TrueKeyBox/issues new").is_err());
         assert!(validate_github_url("https://github.com/rodrigojcgoncalves/TrueKeyBox/issues\"foo").is_err());
         assert!(validate_github_url("https://github.com/rodrigojcgoncalves/TrueKeyBox/issues\nfoo").is_err());
+
+        // Query string com parametros codificados continua valida
+        let query_ok = "https://github.com/rodrigojcgoncalves/TrueKeyBox/issues/new?template=bug_report.yml&os=Windows%2011";
+        assert_eq!(validate_github_url(query_ok).unwrap(), query_ok);
     }
 
     #[test]
@@ -916,5 +1225,86 @@ mod tests {
         assert!(ensure_backup_dir_in_root(&root.join("missing"), &root).is_err());
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn reveal_track_rejects_unknown_or_empty_track_id() {
+        let mut map = HashMap::new();
+        map.insert("known-1".to_string(), PathBuf::from(r"C:\Music\track.wav"));
+        map.insert("empty-path".to_string(), PathBuf::new());
+
+        assert_eq!(
+            resolve_track_path_from_map(&map, "known-1").unwrap(),
+            PathBuf::from(r"C:\Music\track.wav")
+        );
+        assert!(resolve_track_path_from_map(&map, "unknown-id").is_err());
+        assert!(resolve_track_path_from_map(&map, r"C:\Windows\System32\cmd.exe").is_err());
+        assert!(resolve_track_path_from_map(&map, "empty-path").is_err());
+    }
+
+    #[test]
+    fn explorer_target_falls_back_to_nearest_existing_parent_folder() {
+        let base = std::env::temp_dir().join(format!(
+            "truekeybox-explorer-fallback-{}",
+            std::process::id()
+        ));
+        let existing_dir = base.join("CrateA");
+        std::fs::create_dir_all(&existing_dir).unwrap();
+        let existing_file = existing_dir.join("present.wav");
+        std::fs::write(&existing_file, b"riff").unwrap();
+
+        // Ficheiro existente -> selecionar ficheiro
+        assert_eq!(
+            resolve_explorer_target(&existing_file).unwrap(),
+            ExplorerTarget::SelectFile(existing_file.clone())
+        );
+
+        // Ficheiro ausente em subpastas inexistentes -> sobe ate a pasta pai existente mais proxima
+        let missing_deep = existing_dir
+            .join("DeletedSubfolder")
+            .join("AnotherDeleted")
+            .join("missing.wav");
+        assert_eq!(
+            resolve_explorer_target(&missing_deep).unwrap(),
+            ExplorerTarget::OpenFolder(existing_dir.clone())
+        );
+
+        // Caminho sem nenhuma pasta existente -> erro legivel
+        let nonexistent_root = PathBuf::from(r"?:\\nonexistent_truekeybox_drive\\a\\b.wav");
+        assert!(resolve_explorer_target(&nonexistent_root).is_err());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn confirm_cancel_and_close_guard_blocks_write_and_restore_only_cancels_analysis() {
+        let state = AppState::default();
+
+        // Idle -> permitido
+        assert!(authorize_cancel_and_close(&state).is_ok());
+
+        // Write -> recusado e nao mexe em cancel_flag
+        {
+            let _guard = state.active_op.try_acquire(ActiveOperation::Write).unwrap();
+            assert!(state.active_op.try_acquire(ActiveOperation::Analysis).is_err());
+            assert!(authorize_cancel_and_close(&state).is_err());
+            assert!(!state.cancel_flag.load(Ordering::SeqCst));
+        }
+        assert_eq!(state.active_op.current(), ActiveOperation::Idle);
+
+        // Restore -> recusado e nao mexe em cancel_flag
+        {
+            let _guard = state.active_op.try_acquire(ActiveOperation::Restore).unwrap();
+            assert!(authorize_cancel_and_close(&state).is_err());
+            assert!(!state.cancel_flag.load(Ordering::SeqCst));
+        }
+
+        // Analysis -> permitido e ativa cancel_flag
+        {
+            let _guard = state.active_op.try_acquire(ActiveOperation::Analysis).unwrap();
+            assert!(authorize_cancel_and_close(&state).is_ok());
+            assert!(state.cancel_flag.load(Ordering::SeqCst));
+        }
+        assert_eq!(state.active_op.current(), ActiveOperation::Idle);
     }
 }

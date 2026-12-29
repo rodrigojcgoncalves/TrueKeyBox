@@ -10,9 +10,29 @@ pub enum Mode {
 /// Representacao canonica independente da notacao de exibicao:
 /// `tonic` em 0..=11 (C=0, C#/Db=1, ..., B=11) e `mode`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "CanonicalKeyWire")]
 pub struct CanonicalKey {
-    pub tonic: u8,
+    tonic: u8,
     pub mode: Mode,
+}
+
+#[derive(Deserialize)]
+struct CanonicalKeyWire {
+    tonic: u8,
+    mode: Mode,
+}
+
+impl TryFrom<CanonicalKeyWire> for CanonicalKey {
+    type Error = String;
+
+    fn try_from(raw: CanonicalKeyWire) -> Result<Self, Self::Error> {
+        Self::new(raw.tonic, raw.mode).ok_or_else(|| {
+            format!(
+                "tonica canonica fora dos limites (esperado 0..=11, obtido {})",
+                raw.tonic
+            )
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,24 +88,31 @@ impl CanonicalKey {
         (tonic < 12).then_some(Self { tonic, mode })
     }
 
+    pub fn tonic(self) -> u8 {
+        self.tonic
+    }
+
     pub fn to_camelot(self) -> &'static str {
+        let idx = usize::from(self.tonic % 12);
         match self.mode {
-            Mode::Major => CAMELOT_MAJOR[self.tonic as usize],
-            Mode::Minor => CAMELOT_MINOR[self.tonic as usize],
+            Mode::Major => CAMELOT_MAJOR.get(idx).copied().unwrap_or("?"),
+            Mode::Minor => CAMELOT_MINOR.get(idx).copied().unwrap_or("?"),
         }
     }
 
     pub fn to_classic(self) -> &'static str {
+        let idx = usize::from(self.tonic % 12);
         match self.mode {
-            Mode::Major => CLASSIC_MAJOR[self.tonic as usize],
-            Mode::Minor => CLASSIC_MINOR[self.tonic as usize],
+            Mode::Major => CLASSIC_MAJOR.get(idx).copied().unwrap_or("?"),
+            Mode::Minor => CLASSIC_MINOR.get(idx).copied().unwrap_or("?"),
         }
     }
 
     pub fn to_open_key(self) -> &'static str {
+        let idx = usize::from(self.tonic % 12);
         match self.mode {
-            Mode::Major => OPEN_KEY_MAJOR[self.tonic as usize],
-            Mode::Minor => OPEN_KEY_MINOR[self.tonic as usize],
+            Mode::Major => OPEN_KEY_MAJOR.get(idx).copied().unwrap_or("?"),
+            Mode::Minor => OPEN_KEY_MINOR.get(idx).copied().unwrap_or("?"),
         }
     }
 
@@ -93,19 +120,21 @@ impl CanonicalKey {
         if self == reference {
             return HarmonicRelation::Exact;
         }
-        let diff = (self.tonic + 12 - reference.tonic) % 12;
+        let a = self.tonic % 12;
+        let b = reference.tonic % 12;
+        let diff = (a + 12 - b) % 12;
         if self.mode == reference.mode && (diff == 5 || diff == 7) {
             return HarmonicRelation::Fifth;
         }
         if self.mode != reference.mode {
             let is_relative = match reference.mode {
-                Mode::Major => (reference.tonic + 12 - self.tonic) % 12 == 3,
-                Mode::Minor => (self.tonic + 12 - reference.tonic) % 12 == 3,
+                Mode::Major => (b + 12 - a) % 12 == 3,
+                Mode::Minor => diff == 3,
             };
             if is_relative {
                 return HarmonicRelation::Relative;
             }
-            if self.tonic == reference.tonic {
+            if a == b {
                 return HarmonicRelation::Parallel;
             }
         }
@@ -136,8 +165,11 @@ pub fn parse_scale_name(raw: &str) -> Option<(CanonicalKey, KeyStyle)> {
 
     // 1) Camelot (`1A`..`12B`, com ou sem zero a esquerda) e Open Key (`1m`..`12d`)
     if bytes[0].is_ascii_digit() {
-        let last = *bytes.last()?;
-        let num_str = &s[..s.len() - 1];
+        let (&last, head) = bytes.split_last()?;
+        if !last.is_ascii() {
+            return None;
+        }
+        let num_str = std::str::from_utf8(head).ok()?;
         if !num_str.is_empty() && num_str.bytes().all(|b| b.is_ascii_digit()) {
             let num: u8 = num_str.parse().ok()?;
             if !(1..=12).contains(&num) {
@@ -171,7 +203,7 @@ pub fn parse_scale_name(raw: &str) -> Option<(CanonicalKey, KeyStyle)> {
         b'B' => 11,
         _ => return None,
     };
-    let mut rest = &s[1..];
+    let mut rest = s.get(1..)?;
     let tonic = if let Some(r) = rest.strip_prefix('#') {
         rest = r;
         (base_tonic + 1) % 12
@@ -539,5 +571,31 @@ mod tests {
         // Faixa sem key atual: desmarcada por omissao, selecionavel se opt-in
         assert!(!should_preselect(&PreselectInput { current: None, ..base }));
         assert!(should_preselect(&PreselectInput { current: None, allow_empty_current: true, ..base }));
+    }
+
+    #[test]
+    fn deserializing_out_of_range_canonical_key_fails_without_panic() {
+        let valid: CanonicalKey = serde_json::from_str(r#"{"tonic":9,"mode":"Minor"}"#).unwrap();
+        assert_eq!(valid.tonic(), 9);
+        assert_eq!(valid.to_camelot(), "8A");
+
+        for raw in [
+            r#"{"tonic":12,"mode":"Major"}"#,
+            r#"{"tonic":255,"mode":"Minor"}"#,
+            r#"{"tonic":13,"mode":"Minor"}"#,
+        ] {
+            let err = serde_json::from_str::<CanonicalKey>(raw).unwrap_err();
+            assert!(
+                err.to_string().contains("fora dos limites"),
+                "erro inesperado para {raw}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_scale_name_handles_multibyte_utf8_without_panic() {
+        for raw in ["1♯", "8♭", "12♯", "0♭", "1€", "C♯", "A♭"] {
+            assert_eq!(parse_scale_name(raw), None, "esperava None para {raw:?}");
+        }
     }
 }

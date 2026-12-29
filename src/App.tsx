@@ -16,9 +16,9 @@ import {
   type UpdateCheckResult,
 } from "./updates";
 import {
-  camelotToCanonical,
   extractExt,
   formatCanonicalKey,
+  getEffectiveNewKey,
   getKeySortRank,
   isHighConfidenceDivergent,
   isSupportedFormat,
@@ -29,6 +29,8 @@ import {
   type ApplyOutcome,
   type BackupRecord,
   type BatchSummary,
+  type CanonicalKey,
+  type CloseBlockedEvent,
   type KeyChangeRequest,
   type LibrarySnapshot,
   type PlaylistNode,
@@ -111,14 +113,15 @@ function compareNullable<T>(
 function statusSortRank(
   track: TrackSummary,
   analysis: TrackAnalysisEvent | undefined,
+  effectiveKey: CanonicalKey | null,
   activeTrackId: string | null,
 ): number {
   if (activeTrackId === track.id) return 0;
   if (!isSupportedFormat(track.folder_path)) return 6;
   if (analysis?.error) return 5;
-  if (analysis?.key) {
-    if (!keysEqual(track.key_canonical, analysis.key)) return 1;
-    return analysis.from_cache ? 3 : 2;
+  if (effectiveKey) {
+    if (!keysEqual(track.key_canonical, effectiveKey)) return 1;
+    return analysis?.from_cache ? 3 : 2;
   }
   return 4;
 }
@@ -135,6 +138,7 @@ export default function App() {
   const [sort, setSort] = useState<SortState | null>(null);
 
   const [analyses, setAnalyses] = useState<Record<string, TrackAnalysisEvent>>({});
+  const [manualKeyOverrides, setManualKeyOverrides] = useState<Record<string, CanonicalKey>>({});
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [analyzing, setAnalyzing] = useState(false);
   const [activeSingleTrackId, setActiveSingleTrackId] = useState<string | null>(null);
@@ -158,6 +162,9 @@ export default function App() {
   const [loadingBackups, setLoadingBackups] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [actionNotice, setActionNotice] = useState<ActionNotice | null>(null);
+  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const [closingAfterCancel, setClosingAfterCancel] = useState(false);
+  const [closeBlockedNotice, setCloseBlockedNotice] = useState<"write" | "restore" | null>(null);
 
   const { language, theme, notation, threshold, columns } = prefs;
   const t = STRINGS[language];
@@ -293,7 +300,7 @@ export default function App() {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
         e.preventDefault();
         const modalOrDrawerOpen = Boolean(
-          backupsOpen || confirmApplyOpen || pendingLargeBatchIds || settingsOpen,
+          backupsOpen || confirmApplyOpen || pendingLargeBatchIds || settingsOpen || closeConfirmOpen,
         );
         if (!modalOrDrawerOpen && searchInputRef.current) {
           searchInputRef.current.focus();
@@ -304,6 +311,13 @@ export default function App() {
 
       if (e.key !== "Escape") return;
 
+      if (closeConfirmOpen) {
+        if (!closingAfterCancel) {
+          e.preventDefault();
+          setCloseConfirmOpen(false);
+        }
+        return;
+      }
       if (backupsOpen) {
         if (!restoring) {
           e.preventDefault();
@@ -337,11 +351,31 @@ export default function App() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [applying, restoring, pendingLargeBatchIds, confirmApplyOpen, backupsOpen, settingsOpen, search]);
+  }, [
+    applying,
+    restoring,
+    pendingLargeBatchIds,
+    confirmApplyOpen,
+    backupsOpen,
+    settingsOpen,
+    closeConfirmOpen,
+    closingAfterCancel,
+    search,
+  ]);
+
+  useEffect(() => {
+    if (closeBlockedNotice === "write" && !applying) {
+      setCloseBlockedNotice(null);
+    } else if (closeBlockedNotice === "restore" && !restoring) {
+      setCloseBlockedNotice(null);
+    }
+  }, [applying, restoring, closeBlockedNotice]);
 
   useEffect(() => {
     let unlistenTrack: (() => void) | undefined;
     let unlistenProg: (() => void) | undefined;
+    let unlistenCloseBlocked: (() => void) | undefined;
+    let unlistenWarning: (() => void) | undefined;
 
     void (async () => {
       unlistenTrack = await listen<TrackAnalysisEvent>("analise:faixa", (ev) => {
@@ -350,11 +384,25 @@ export default function App() {
       unlistenProg = await listen<ProgressEvent>("analise:progresso", (ev) => {
         setProgress(ev.payload);
       });
+      unlistenCloseBlocked = await listen<CloseBlockedEvent>("app:close-blocked", (ev) => {
+        if (ev.payload.operation === "analysis") {
+          setCloseConfirmOpen(true);
+        } else if (ev.payload.operation === "write" || ev.payload.operation === "restore") {
+          setCloseBlockedNotice(ev.payload.operation);
+        }
+      });
+      unlistenWarning = await listen<string>("app:aviso", (ev) => {
+        if (typeof ev.payload === "string" && ev.payload.trim().length > 0) {
+          setActionNotice({ kind: "err", text: ev.payload });
+        }
+      });
     })();
 
     return () => {
       unlistenTrack?.();
       unlistenProg?.();
+      unlistenCloseBlocked?.();
+      unlistenWarning?.();
     };
   }, []);
 
@@ -389,10 +437,11 @@ export default function App() {
       }
       if (quickFilter === "all") return true;
       const a = analyses[tr.id];
-      const hasCompletedAnalysis = Boolean(a && !a.error && a.key && a.confidence !== null);
+      const effectiveKey = getEffectiveNewKey(a, manualKeyOverrides[tr.id]);
+      const hasCompletedAnalysis = Boolean(a && !a.error && effectiveKey && a.confidence !== null);
       if (quickFilter === "unanalyzed") return !hasCompletedAnalysis;
-      if (!hasCompletedAnalysis || !a || !a.key || a.confidence === null) return false;
-      if (quickFilter === "divergent") return !keysEqual(tr.key_canonical, a.key);
+      if (!hasCompletedAnalysis || !a || !effectiveKey || a.confidence === null) return false;
+      if (quickFilter === "divergent") return !keysEqual(tr.key_canonical, effectiveKey);
       if (quickFilter === "high") return a.confidence >= threshold;
       return a.confidence < threshold;
     });
@@ -444,8 +493,8 @@ export default function App() {
           break;
         }
         case "newKey": {
-          const ka = aa && !aa.error ? (aa.key ?? camelotToCanonical(aa.camelot)) : null;
-          const kb = ab && !ab.error ? (ab.key ?? camelotToCanonical(ab.camelot)) : null;
+          const ka = getEffectiveNewKey(aa, manualKeyOverrides[ta.id]);
+          const kb = getEffectiveNewKey(ab, manualKeyOverrides[tb.id]);
           const va = getKeySortRank(ka, notation);
           const vb = getKeySortRank(kb, notation);
           diff = compareNullable(va, vb, dir, numCmp);
@@ -466,8 +515,10 @@ export default function App() {
           break;
         }
         case "status": {
-          const va = statusSortRank(ta, aa, activeSingleTrackId);
-          const vb = statusSortRank(tb, ab, activeSingleTrackId);
+          const ka = getEffectiveNewKey(aa, manualKeyOverrides[ta.id]);
+          const kb = getEffectiveNewKey(ab, manualKeyOverrides[tb.id]);
+          const va = statusSortRank(ta, aa, ka, activeSingleTrackId);
+          const vb = statusSortRank(tb, ab, kb, activeSingleTrackId);
           diff = dir === "asc" ? va - vb : vb - va;
           break;
         }
@@ -476,7 +527,18 @@ export default function App() {
     });
 
     return indexed.map((entry) => entry.track);
-  }, [viewTracks, search, quickFilter, analyses, threshold, sort, notation, activeSingleTrackId, t.locale]);
+  }, [
+    viewTracks,
+    search,
+    quickFilter,
+    analyses,
+    manualKeyOverrides,
+    threshold,
+    sort,
+    notation,
+    activeSingleTrackId,
+    t.locale,
+  ]);
 
   const visibleSupportedIds = useMemo(
     () => visibleTracks.filter((tr) => isSupportedFormat(tr.folder_path)).map((tr) => tr.id),
@@ -496,12 +558,12 @@ export default function App() {
   const eligibleDivergentIds = useMemo(() => {
     const list: string[] = [];
     for (const tr of visibleTracks) {
-      if (isHighConfidenceDivergent(tr, analyses[tr.id], threshold)) {
+      if (isHighConfidenceDivergent(tr, analyses[tr.id], threshold, manualKeyOverrides[tr.id])) {
         list.push(tr.id);
       }
     }
     return list;
-  }, [visibleTracks, analyses, threshold]);
+  }, [visibleTracks, analyses, manualKeyOverrides, threshold]);
 
   const allDivergentAlreadySelected = useMemo(() => {
     if (eligibleDivergentIds.length === 0) return false;
@@ -512,24 +574,68 @@ export default function App() {
   }, [eligibleDivergentIds, selectedInViewIds.length, selectedIds]);
 
   const applicableChanges = useMemo(() => {
-    const list: { track: TrackSummary; analysis: TrackAnalysisEvent; request: KeyChangeRequest }[] = [];
+    const list: {
+      track: TrackSummary;
+      analysis: TrackAnalysisEvent;
+      targetKey: CanonicalKey;
+      isManual: boolean;
+      request: KeyChangeRequest;
+    }[] = [];
     for (const tr of viewTracks) {
       if (!selectedIds.has(tr.id)) continue;
       const a = analyses[tr.id];
-      if (!a || a.error || !a.key) continue;
-      if (keysEqual(tr.key_canonical, a.key)) continue;
+      const override = manualKeyOverrides[tr.id];
+      const effectiveKey = getEffectiveNewKey(a, override);
+      if (!a || !effectiveKey) continue;
+      if (keysEqual(tr.key_canonical, effectiveKey)) continue;
       list.push({
         track: tr,
         analysis: a,
+        targetKey: effectiveKey,
+        isManual: Boolean(override),
         request: {
           content_id: tr.id,
           expected_old_key_id: tr.key_id,
-          target_key: a.key,
+          target_key: effectiveKey,
         },
       });
     }
     return list;
-  }, [viewTracks, selectedIds, analyses]);
+  }, [viewTracks, selectedIds, analyses, manualKeyOverrides]);
+
+  function handleSelectManualKey(trackId: string, key: CanonicalKey) {
+    setManualKeyOverrides((prev) => ({ ...prev, [trackId]: key }));
+  }
+
+  function handleRevertManualKey(trackId: string) {
+    setManualKeyOverrides((prev) => {
+      if (!(trackId in prev)) return prev;
+      const next = { ...prev };
+      delete next[trackId];
+      return next;
+    });
+  }
+
+  async function handleRevealTrack(trackId: string) {
+    try {
+      await invoke("reveal_track_in_explorer", { trackId });
+    } catch (e) {
+      setActionNotice({ kind: "err", text: t.notices.revealError(String(e)) });
+    }
+  }
+
+  async function handleConfirmCancelAndClose() {
+    if (closingAfterCancel) return;
+    setClosingAfterCancel(true);
+    try {
+      await invoke("confirm_cancel_and_close");
+    } catch (e) {
+      setCloseConfirmOpen(false);
+      setActionNotice({ kind: "err", text: t.notices.closeCancelError(String(e)) });
+    } finally {
+      setClosingAfterCancel(false);
+    }
+  }
 
   function handleToggleTrack(id: string) {
     setSelectedIds((prev) => {
@@ -633,11 +739,17 @@ export default function App() {
     setApplying(true);
     setActionNotice(null);
     try {
+      const appliedIds = new Set(applicableChanges.map((item) => item.track.id));
       const outcome = await invoke<ApplyOutcome>("apply_key_changes", {
         changes: applicableChanges.map((item) => item.request),
       });
       setConfirmApplyOpen(false);
       setSelectedIds(new Set());
+      setManualKeyOverrides((prev) => {
+        const next = { ...prev };
+        for (const id of appliedIds) delete next[id];
+        return next;
+      });
       setActionNotice({
         kind: "ok",
         text: t.notices.appliedOk(outcome.applied_count),
@@ -689,6 +801,7 @@ export default function App() {
       });
       setBackupsOpen(false);
       setSelectedIds(new Set());
+      setManualKeyOverrides({});
       setActionNotice({
         kind: "ok",
         text: t.notices.restoredOk(report.backup_id, report.restored_sha256.slice(0, 10)),
@@ -908,6 +1021,7 @@ export default function App() {
             t={t}
             tracks={visibleTracks}
             analyses={analyses}
+            manualKeyOverrides={manualKeyOverrides}
             selectedIds={selectedIds}
             notation={notation}
             threshold={threshold}
@@ -920,6 +1034,9 @@ export default function App() {
             onToggleHeaderCheckbox={handleToggleHeaderCheckbox}
             onClearSelection={handleClearSelection}
             onAnalyzeTrack={handleAnalyzeSingleTrack}
+            onSelectManualKey={handleSelectManualKey}
+            onRevertManualKey={handleRevertManualKey}
+            onRevealTrack={(id) => void handleRevealTrack(id)}
           />
         )}
 
@@ -1095,7 +1212,7 @@ export default function App() {
               {t.modals.applyNoticeAfterCode}
             </div>
             <div className="modal-preview" aria-label={t.modals.applyPreviewAriaLabel}>
-              {applicableChanges.slice(0, 8).map(({ track, analysis }) => (
+              {applicableChanges.slice(0, 8).map(({ track, targetKey, isManual }) => (
                 <div key={track.id} className="modal-preview-row">
                   <span className="cell-trunc">{track.title || track.id}</span>
                   <span className="modal-preview-keys">
@@ -1107,11 +1224,13 @@ export default function App() {
                     />
                     <ArrowRightIcon />
                     <KeyBadge
-                      canonical={analysis.key}
-                      camelotFallback={analysis.camelot}
+                      canonical={targetKey}
                       notation={notation}
                       compact
                     />
+                    {isManual && (
+                      <span className="manual-preview-tag">{t.table.manualOverrideLabel}</span>
+                    )}
                   </span>
                 </div>
               ))}
@@ -1158,6 +1277,67 @@ export default function App() {
         }}
         onRestore={handleConfirmRestore}
       />
+
+      {closeConfirmOpen && (
+        <div
+          className="modal-backdrop modal-backdrop-top"
+          role="presentation"
+          onClick={() => {
+            if (!closingAfterCancel) setCloseConfirmOpen(false);
+          }}
+        >
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="close-analysis-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="close-analysis-modal-title" className="modal-title">
+              {t.modals.closeAnalysisTitle}
+            </h2>
+            <p className="modal-desc">{t.modals.closeAnalysisDesc}</p>
+            <div className="modal-notice">{t.modals.closeAnalysisNotice}</div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn"
+                disabled={closingAfterCancel}
+                onClick={() => setCloseConfirmOpen(false)}
+              >
+                {t.modals.closeAnalysisKeepRunning}
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={closingAfterCancel}
+                onClick={() => void handleConfirmCancelAndClose()}
+              >
+                {closingAfterCancel
+                  ? t.modals.closeAnalysisClosing
+                  : t.modals.closeAnalysisConfirm}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {closeBlockedNotice && (
+        <div className="close-blocked-toast" role="alert" aria-live="assertive">
+          <span className="close-blocked-toast-text">
+            {closeBlockedNotice === "write"
+              ? t.notices.closeBlockedWrite
+              : t.notices.closeBlockedRestore}
+          </span>
+          <button
+            type="button"
+            className="btn btn-subtle btn-compact"
+            onClick={() => setCloseBlockedNotice(null)}
+          >
+            {t.notices.dismissNotice}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

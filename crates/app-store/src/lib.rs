@@ -138,7 +138,7 @@ impl AppStore {
                 rec.fingerprint,
                 rec.model_id,
                 rec.pipeline_version,
-                rec.key.tonic as i64,
+                rec.key.tonic() as i64,
                 mode_str,
                 rec.camelot,
                 rec.confidence as f64,

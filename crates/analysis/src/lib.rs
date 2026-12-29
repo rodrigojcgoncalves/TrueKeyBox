@@ -25,7 +25,13 @@ use symphonia::core::probe::Hint;
 use thiserror::Error;
 
 pub const PIPELINE_VERSION: &str = "skey-v1-win30-step15-weighted";
+pub const EXPECTED_SKEY_MODEL_SHA256: &str =
+    "5113c1378c1007c8559fcb767593366ba9794397b060535eb80a113db50530fc";
 pub const TARGET_SR: usize = 22_050;
+pub const MIN_SAMPLE_RATE: u32 = 8_000;
+pub const MAX_SAMPLE_RATE: u32 = 384_000;
+/// Limite seguro de amostras apos reamostragem (3 horas a 22.05 kHz).
+pub const MAX_RESAMPLED_SAMPLES: usize = 3 * 3600 * TARGET_SR;
 pub const WIN_SAMPLES: usize = 30 * TARGET_SR;
 pub const STEP_SAMPLES: usize = 15 * TARGET_SR;
 pub const MIN_WIN_SAMPLES: usize = 5 * TARGET_SR;
@@ -46,6 +52,8 @@ pub enum AnalysisError {
     SilentAudio,
     #[error("erro ONNX Runtime: {0}")]
     Onnx(String),
+    #[error("hash SHA-256 do modelo skey.onnx invalido: esperado {expected}, obtido {actual}")]
+    ModelHashMismatch { expected: String, actual: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -234,23 +242,29 @@ pub fn decode_to_mono_f32(path: &Path) -> Result<(Vec<f32>, u32), AnalysisError>
         };
 
         let spec = *decoded.spec();
-        let channels = spec.channels.count().max(1);
+        let channels = spec.channels.count();
         let frames = decoded.frames();
-        if frames == 0 {
+        if channels == 0 || frames == 0 {
             continue;
         }
+        let Some(needed) = frames.checked_mul(channels) else {
+            continue;
+        };
         let buf = sample_buf.get_or_insert_with(|| SampleBuffer::<f32>::new(decoded.capacity() as u64, spec));
-        if buf.capacity() < frames * channels {
+        if buf.capacity() < needed {
             *buf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
         }
         buf.copy_interleaved_ref(decoded);
         let interleaved = buf.samples();
+        if interleaved.len() < needed {
+            continue;
+        }
         mono.reserve(frames);
         if channels == 1 {
             mono.extend_from_slice(&interleaved[..frames]);
         } else {
             let inv_ch = 1.0 / (channels as f32);
-            for frame in interleaved[..frames * channels].chunks_exact(channels) {
+            for frame in interleaved[..needed].chunks_exact(channels) {
                 let sum: f32 = frame.iter().copied().sum();
                 mono.push(sum * inv_ch);
             }
@@ -265,11 +279,21 @@ pub fn decode_to_mono_f32(path: &Path) -> Result<(Vec<f32>, u32), AnalysisError>
 
 /// Reamostra mono f32 de `src_sr` para `TARGET_SR` (22.05 kHz) usando `rubato`.
 pub fn resample_to_target(mono: &[f32], src_sr: u32) -> Result<Vec<f32>, AnalysisError> {
-    if src_sr as usize == TARGET_SR {
-        return Ok(mono.to_vec());
+    if !(MIN_SAMPLE_RATE..=MAX_SAMPLE_RATE).contains(&src_sr) {
+        return Err(AnalysisError::Resample(format!(
+            "sample rate fora do intervalo suportado ({MIN_SAMPLE_RATE}..={MAX_SAMPLE_RATE} Hz): {src_sr} Hz"
+        )));
     }
     if mono.is_empty() {
         return Err(AnalysisError::SilentAudio);
+    }
+    if src_sr as usize == TARGET_SR {
+        if mono.len() > MAX_RESAMPLED_SAMPLES {
+            return Err(AnalysisError::Resample(format!(
+                "audio excede o limite maximo seguro ({MAX_RESAMPLED_SAMPLES} amostras)"
+            )));
+        }
+        return Ok(mono.to_vec());
     }
     let chunk_size = 4096usize;
     let params = SincInterpolationParameters {
@@ -280,17 +304,32 @@ pub fn resample_to_target(mono: &[f32], src_sr: u32) -> Result<Vec<f32>, Analysi
         window: WindowFunction::BlackmanHarris2,
     };
     let ratio = TARGET_SR as f64 / src_sr as f64;
+    let expected_f64 = (mono.len() as f64) * ratio;
+    if !expected_f64.is_finite() || expected_f64 > (MAX_RESAMPLED_SAMPLES as f64) {
+        return Err(AnalysisError::Resample(format!(
+            "saida reamostrada excede limite seguro ({MAX_RESAMPLED_SAMPLES} amostras)"
+        )));
+    }
+
     let mut resampler = SincFixedIn::<f32>::new(ratio, 1.0, params, chunk_size, 1)
         .map_err(|e| AnalysisError::Resample(e.to_string()))?;
 
-    let expected = ((mono.len() as f64) * ratio).ceil() as usize + chunk_size;
-    let mut out = Vec::with_capacity(expected);
+    let expected = (expected_f64.ceil() as usize).saturating_add(chunk_size);
+    let max_out_len = MAX_RESAMPLED_SAMPLES.saturating_add(chunk_size);
+    let mut out = Vec::new();
+    out.try_reserve(expected.min(max_out_len))
+        .map_err(|e| AnalysisError::Resample(format!("falha ao alocar buffer de reamostragem: {e}")))?;
     let mut pos = 0usize;
 
     while pos + chunk_size <= mono.len() {
         let wave = resampler
             .process(&[&mono[pos..pos + chunk_size]], None)
             .map_err(|e| AnalysisError::Resample(e.to_string()))?;
+        if out.len().saturating_add(wave[0].len()) > max_out_len {
+            return Err(AnalysisError::Resample(format!(
+                "saida reamostrada excede limite seguro ({MAX_RESAMPLED_SAMPLES} amostras)"
+            )));
+        }
         out.extend_from_slice(&wave[0]);
         pos += chunk_size;
     }
@@ -298,6 +337,11 @@ pub fn resample_to_target(mono: &[f32], src_sr: u32) -> Result<Vec<f32>, Analysi
         let wave = resampler
             .process_partial(Some(&[&mono[pos..]]), None)
             .map_err(|e| AnalysisError::Resample(e.to_string()))?;
+        if out.len().saturating_add(wave[0].len()) > max_out_len {
+            return Err(AnalysisError::Resample(format!(
+                "saida reamostrada excede limite seguro ({MAX_RESAMPLED_SAMPLES} amostras)"
+            )));
+        }
         out.extend_from_slice(&wave[0]);
     }
     Ok(out)
@@ -324,13 +368,38 @@ pub struct SkeyEngine {
 }
 
 impl SkeyEngine {
+    /// Carrega `skey.onnx` validando o SHA-256 dos bytes lidos contra `EXPECTED_SKEY_MODEL_SHA256`
+    /// antes de entregar o modelo ao ONNX Runtime.
     pub fn from_model_path(model_path: &Path) -> Result<Self, AnalysisError> {
+        Self::from_model_path_verified(model_path, EXPECTED_SKEY_MODEL_SHA256)
+    }
+
+    /// Carrega um modelo ONNX do disco validando o SHA-256 dos bytes lidos contra `expected_sha256`
+    /// antes de inicializar o ONNX Runtime.
+    pub fn from_model_path_verified(
+        model_path: &Path,
+        expected_sha256: &str,
+    ) -> Result<Self, AnalysisError> {
         let bytes = std::fs::read(model_path)?;
+        Self::from_model_bytes_verified(bytes, expected_sha256)
+    }
+
+    /// Valida o SHA-256 dos bytes do modelo em memoria antes de inicializar o ONNX Runtime.
+    pub fn from_model_bytes_verified(
+        bytes: Vec<u8>,
+        expected_sha256: &str,
+    ) -> Result<Self, AnalysisError> {
         let digest = Sha256::digest(&bytes);
         let mut sha = String::with_capacity(64);
         for b in digest {
             use std::fmt::Write;
             let _ = write!(&mut sha, "{b:02x}");
+        }
+        if !sha.eq_ignore_ascii_case(expected_sha256) {
+            return Err(AnalysisError::ModelHashMismatch {
+                expected: expected_sha256.to_ascii_lowercase(),
+                actual: sha,
+            });
         }
         let env = get_ort_env()?;
         // Nucleos disponiveis menos 1 (UI responsiva), com minimo 1
@@ -368,7 +437,10 @@ impl SkeyEngine {
         let outputs = session
             .run(ort::inputs!["audio" => input])
             .map_err(|e| AnalysisError::Onnx(e.to_string()))?;
-        let (_, probs_slice) = outputs["probs"]
+        let probs_output = outputs
+            .get("probs")
+            .ok_or_else(|| AnalysisError::Onnx("saida 'probs' ausente no modelo ONNX".into()))?;
+        let (_, probs_slice) = probs_output
             .try_extract_tensor::<f32>()
             .map_err(|e| AnalysisError::Onnx(e.to_string()))?;
         if probs_slice.len() != 24 {
@@ -574,6 +646,40 @@ mod tests {
         let cancel = AtomicBool::new(true);
         let res = engine.analyze_file(Path::new("nao_existe.wav"), &cancel);
         assert!(matches!(res, Err(AnalysisError::Cancelled)));
+    }
+
+    #[test]
+    fn resample_rejects_invalid_sample_rates_without_oom() {
+        let samples = vec![0.1_f32; 1024];
+        for bad_sr in [0u32, 1, 7_999, 384_001, u32::MAX] {
+            let res = resample_to_target(&samples, bad_sr);
+            assert!(
+                matches!(res, Err(AnalysisError::Resample(_))),
+                "esperava AnalysisError::Resample para src_sr={bad_sr}, obtive {res:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn model_hash_verification_rejects_tampered_bytes() {
+        let err = SkeyEngine::from_model_bytes_verified(
+            b"tampered-skey-onnx-bytes".to_vec(),
+            EXPECTED_SKEY_MODEL_SHA256,
+        )
+        .err()
+        .expect("bytes adulterados devem ser rejeitados");
+        assert!(matches!(err, AnalysisError::ModelHashMismatch { .. }));
+
+        let tmp = std::env::temp_dir().join(format!(
+            "truekeybox-tampered-model-{}.onnx",
+            std::process::id()
+        ));
+        std::fs::write(&tmp, b"tampered-file-bytes").unwrap();
+        let file_err = SkeyEngine::from_model_path(&tmp)
+            .err()
+            .expect("ficheiro skey.onnx adulterado deve ser rejeitado");
+        let _ = std::fs::remove_file(&tmp);
+        assert!(matches!(file_err, AnalysisError::ModelHashMismatch { .. }));
     }
 
     /// Teste de paridade obrigatorio contra os valores Python do Modo 2 (`07b_test_windows.py`).

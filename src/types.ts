@@ -1,4 +1,4 @@
-import type { Language } from "./i18n";
+import type { Language, Strings } from "./i18n";
 
 export type Mode = "Major" | "Minor";
 
@@ -97,6 +97,10 @@ export interface BatchSummary {
   analyzed: number;
   errors: number;
   cancelled: boolean;
+}
+
+export interface CloseBlockedEvent {
+  operation: "analysis" | "write" | "restore";
 }
 
 export interface RekordboxStatus {
@@ -275,16 +279,67 @@ export function parseCommentKey(comment: string): CanonicalKey | null {
   return CAMELOT_TO_CANON.get(cam) ?? null;
 }
 
+export function getEffectiveNewKey(
+  analysis: TrackAnalysisEvent | undefined,
+  manualOverride?: CanonicalKey,
+): CanonicalKey | null {
+  if (!analysis || analysis.error) return null;
+  if (manualOverride) return manualOverride;
+  return analysis.key ?? camelotToCanonical(analysis.camelot);
+}
+
+export function formatAnalysisError(rawError: string, t: Strings): string {
+  const lower = rawError.toLowerCase();
+  if (
+    lower.includes("os error 2") ||
+    lower.includes("os error 3") ||
+    lower.includes("cannot find the file") ||
+    lower.includes("cannot find the path") ||
+    lower.includes("nao consegue encontrar") ||
+    lower.includes("não consegue encontrar") ||
+    lower.includes("no such file") ||
+    lower.includes("not found") ||
+    lower.includes("nao encontrada")
+  ) {
+    return t.table.errorFileNotFound;
+  }
+  if (
+    lower.includes("os error 5") ||
+    lower.includes("access is denied") ||
+    lower.includes("acesso negado") ||
+    lower.includes("permission denied")
+  ) {
+    return t.table.errorPermissionDenied;
+  }
+  if (lower.includes("erro de reamostragem") || lower.includes("sample rate")) {
+    return t.table.errorUnsupportedSampleRate;
+  }
+  if (lower.includes("audio vazio") || lower.includes("silencioso")) {
+    return t.table.errorSilentAudio;
+  }
+  if (
+    lower.includes("erro ao descodificar") ||
+    lower.includes("decode") ||
+    lower.includes("unsupported") ||
+    lower.includes("corrupt")
+  ) {
+    return t.table.errorInvalidFormat;
+  }
+  return t.table.errorGeneric(rawError);
+}
+
 export function isHighConfidenceDivergent(
   track: TrackSummary,
   analysis: TrackAnalysisEvent | undefined,
   threshold: number,
+  manualOverride?: CanonicalKey,
 ): boolean {
-  if (!analysis || analysis.error || !analysis.key || analysis.confidence === null) return false;
+  const effectiveKey = getEffectiveNewKey(analysis, manualOverride);
+  if (!analysis || !effectiveKey || analysis.confidence === null) return false;
   if (!isSupportedFormat(track.folder_path)) return false;
-  if (analysis.confidence < threshold) return false;
+  if (!manualOverride && analysis.confidence < threshold) return false;
   if (!track.key_canonical) return false;
-  return !keysEqual(track.key_canonical, analysis.key);
+  return !keysEqual(track.key_canonical, effectiveKey);
 }
 
 function detectDefaultTheme(): ThemeMode {
